@@ -133,7 +133,8 @@
     return out;
   }
   var catT = 0, catBusy = false;
-  function scheduleCatalogSync(){ if (!isStaff()) return; clearTimeout(catT); catT = setTimeout(syncCatalog, 1200); }
+  // 29.11: zapis krótko po pierwszej zmianie (nie dopiero, gdy ustaną), żeby drużynowi widzieli stan, nawet gdy biuro od razu zamknie aplikację
+  function scheduleCatalogSync(){ if (!isStaff() || catT) return; catT = setTimeout(function(){ catT = 0; syncCatalog(); }, 500); }
   async function syncCatalog(){
     if (!isStaff() || catBusy || !S.db || !S.got.items || !S.got.rooms || !S.got.boxes || !S.got.active || !S.got.issues || !S.got.catalog) return;
     var next = catalogNow(); if (stable(next) === stable(S.cat || {})) return;
@@ -145,7 +146,7 @@
      zaplanowany → wydany → częściowo zwrócony → zwrócony; cofnięcie zwrotu cofa też status.
      Wniosek łączy się z wypożyczeniami przez reqId (nowe) albo przez planId (starsze). */
   var reqT = 0, reqBusy = false;
-  function scheduleReqSync(){ if (!isStaff()) return; clearTimeout(reqT); reqT = setTimeout(syncRequests, 1500); }
+  function scheduleReqSync(){ if (!isStaff() || reqT) return; reqT = setTimeout(function(){ reqT = 0; syncRequests(); }, 600); }
   async function syncRequests(){
     if (!isStaff() || reqBusy || !S.db || !S.got.requests || !S.got.loans || !S.got.active || !S.got.plans) return;
     var cut = cutoffDate().toISOString(), ups = [];
@@ -156,14 +157,42 @@
       if (!S.histFull && r.issuedAt && r.issuedAt < cut) return;
       var L = S.loans.filter(function(l){ return l.reqId === r.id || (r.planId && l.planId === r.planId); });
       var planned = S.plans.some(function(p){ return p.requestId === r.id || (r.planId && p.id === r.planId); });
-      var next, extra = {};
+      var next, extra = {}, lists = false;
+      // co naprawdę wydano / co jest zaplanowane: drużynowy nie ma wglądu w wypożyczenia, więc przepisujemy to do wniosku
+      var key = function(l){ return (l || []).map(function(x){ return [x.itemId || "", +x.qty || 1, x.back ? 1 : 0, +x.ret || 0, +x.lost || 0, x.note || ""].join("|"); }).sort().join(","); };
+      if (L.length){
+        // ile wydano, ile już wróciło, ile nie wróci; termin zwrotu = najbliższy termin z tego, co jest jeszcze u nich (przedłużenia też)
+        var m = new Map(), due = "";
+        L.forEach(function(l){
+          var k = l.itemId || l.itemName, o = m.get(k), q = +l.qty || 1;
+          if (!o){ o = {itemId:l.itemId || "", itemName:l.itemName || "", qty:0, back:true, ret:0, lost:0, note:""}; m.set(k, o); }
+          o.qty += q;
+          if (l.open){ o.back = false; if (l.due && (!due || l.due < due)) due = l.due; }
+          else {
+            o.ret += l.backQty != null ? +l.backQty : q; o.lost += +l.lostQty || 0;
+            // uwagi ze zwrotu (braki, usterki) widzi też drużynowy przy swoim wniosku (29.11)
+            if (l.backNote && o.note.indexOf(l.backNote) < 0) o.note = (o.note ? o.note + "; " : "") + String(l.backNote).slice(0, 200);
+          }
+        });
+        var iss = Array.from(m.values());
+        if (key(iss) !== key(r.issuedList)){ extra.issuedList = iss; lists = true; }
+        if ((due || null) !== (r.returnDue || null)){ extra.returnDue = due || null; lists = true; }
+        if (!r.issuedAt){ extra.issuedAt = L.reduce(function(m, l){ return l.out && (!m || l.out < m) ? l.out : m; }, "") || now(); lists = true; }
+      }
+      // plan (cały albo reszta po częściowym wydaniu) też przepisujemy do wniosku
+      if (planned){
+        var plan0 = S.plans.find(function(p){ return p.requestId === r.id || (r.planId && p.id === r.planId); }) || {};
+        var pl2 = (plan0.items || []).map(function(x){ return {itemId:x.itemId || "", itemName:x.itemName || "", qty:+x.qty || 1}; });
+        if (key(pl2) !== key(r.plannedList)){ extra.plannedList = pl2; lists = true; }
+        if (plan0.pickup && plan0.pickup !== r.plannedPickup){ extra.plannedPickup = plan0.pickup; lists = true; }
+      } else if (L.length && Array.isArray(r.plannedList)){ extra.plannedList = null; lists = true; }
       if (L.length){
         var open = L.filter(function(l){ return l.open; }).length;
-        next = open === L.length ? "wydany" : open === 0 ? "zwrocony" : "czesciowo";
+        next = open === L.length ? "wydany" : open === 0 ? (planned ? "zaplanowany" : "zwrocony") : "czesciowo";
         if (next === "zwrocony") extra.returnedAt = L.reduce(function(m, l){ return String(l.back || "") > m ? String(l.back) : m; }, "") || now();
       } else if (planned) next = "zaplanowany";
       else return;
-      if (next !== st) ups.push([r.id, Object.assign({status:next, updatedAt:now()}, extra)]);
+      if (next !== st || lists) ups.push([r.id, Object.assign({status:next, updatedAt:now()}, extra)]);
     });
     if (!ups.length) return;
     reqBusy = true;
@@ -453,23 +482,24 @@
     openSheet("Wniosek o sprzęt", '<form class="f" novalidate>'
       + '<ul class="req-items">' + list.map(function(c){ var e = S.cat[c.itemId]; return '<li><span>' + esc(e.n) + (c.qty > 1 ? ' <span class="qty">×' + c.qty + '</span>' : "") + '</span><span class="' + (e.a >= c.qty ? "t-ok" : "t-late") + '">' + (e.a >= c.qty ? "dostępne teraz" : e.a > 0 ? "teraz wolne " + e.a : "teraz niedostępne") + '</span></li>'; }).join("") + '</ul>'
       + '<div class="field"><label for="dq-unit">Jednostka</label><select id="dq-unit">' + unitOpts + '</select></div>'
-      + '<div class="grid2"><div class="field"><label for="dq-name">Kto odbiera</label><input id="dq-name" maxlength="60" value="' + esc(d.name || ACC().name) + '"></div><div class="field"><label for="dq-phone">Telefon <span class="opt">(opcjonalnie)</span></label><input id="dq-phone" type="tel" inputmode="tel" maxlength="20" value="' + esc(d.phone || "") + '"></div></div>'
-      + '<div class="grid2"><div class="field"><label for="dq-from">Odbiór</label><input id="dq-from" type="date" min="' + today + '" value="' + esc(d.from && d.from >= today ? d.from : "") + '"></div><div class="field"><label for="dq-to">Zwrot do</label><input id="dq-to" type="date" min="' + today + '" value="' + esc(d.to && d.to >= today ? d.to : "") + '"></div></div>'
-      + '<div class="field"><label for="dq-purpose">Na co <span class="opt">(opcjonalnie)</span></label><input id="dq-purpose" maxlength="120" placeholder="np. biwak drużyny" value="' + esc(d.purpose || "") + '"></div>'
-      + '<div class="field"><label for="dq-note">Uwagi <span class="opt">(opcjonalnie)</span></label><textarea id="dq-note" rows="2" maxlength="500">' + esc(d.note || "") + '</textarea></div>'
+      + '<div class="grid2"><div class="field"><label for="dq-resp">Osoba odpowiedzialna</label><input id="dq-resp" maxlength="60" autocomplete="name" value="' + esc(d.resp || ACC().name || "") + '"></div><div class="field"><label for="dq-phone">Telefon <span class="opt">(opcjonalnie)</span></label><input id="dq-phone" type="tel" inputmode="tel" maxlength="20" value="' + esc(d.phone || "") + '"></div></div>'
+      // 29.11: drużynowy podaje tylko dni, w które sprzęt jest potrzebny; odbiór i zwrot ustala biuro przy przyjmowaniu wniosku
+      + '<fieldset class="field fs"><legend class="flabel">Termin wypożyczenia</legend><div class="grid2"><div class="field"><label for="dq-from">Od</label><input id="dq-from" type="date" min="' + today + '" value="' + esc(d.from && d.from >= today ? d.from : "") + '"></div><div class="field"><label for="dq-to">Do</label><input id="dq-to" type="date" min="' + today + '" value="' + esc(d.to && d.to >= today ? d.to : "") + '"></div></div><p class="hint">Dni, w które sprzęt będzie u Was używany. Odbiór i zwrot ustali z Tobą biuro hufca.</p></fieldset>'
+      + '<div class="field"><label for="dq-purpose">Cel wypożyczenia <span class="opt">(opcjonalnie)</span></label><input id="dq-purpose" maxlength="120" placeholder="np. biwak drużyny" value="' + esc(d.purpose || "") + '"></div>'
+      + '<div class="field"><label for="dq-note">Uwagi <span class="opt">(opcjonalnie, np. kto odbierze sprzęt)</span></label><textarea id="dq-note" rows="2" maxlength="500">' + esc(d.note || "") + '</textarea></div>'
       + '<div class="form-actions"><button type="button" class="btn" data-act="d-cart">Zmień rzeczy</button><span class="spacer"></span><button type="submit" class="btn btn-primary">Wyślij wniosek</button></div></form>', function(w){
       var f = $("form", w), from = $("#dq-from", w), to = $("#dq-to", w);
-      var save = function(){ try { localStorage.setItem("inwh-dreq", JSON.stringify({unit:$("#dq-unit", w).value, name:$("#dq-name", w).value, phone:$("#dq-phone", w).value, from:from.value, to:to.value, purpose:$("#dq-purpose", w).value, note:$("#dq-note", w).value})); } catch (_){} };
+      var save = function(){ try { localStorage.setItem("inwh-dreq", JSON.stringify({unit:$("#dq-unit", w).value, resp:$("#dq-resp", w).value, phone:$("#dq-phone", w).value, from:from.value, to:to.value, purpose:$("#dq-purpose", w).value, note:$("#dq-note", w).value})); } catch (_){} };
       f.addEventListener("input", save); f.addEventListener("change", function(){ if (from.value) to.min = from.value; save(); });
       onSubmit(w, async function(){
-        var unit = $("#dq-unit", w).value, name = $("#dq-name", w).value.trim(), fv = from.value, tv = to.value;
+        var unit = $("#dq-unit", w).value, resp = $("#dq-resp", w).value.trim(), fv = from.value, tv = to.value;
         if (!unit){ fieldErr(w, "#dq-unit", "Wybierz jednostkę."); return false; }
-        if (!name){ fieldErr(w, "#dq-name", "Wpisz, kto odbiera."); return false; }
-        if (!fv){ fieldErr(w, "#dq-from", "Podaj dzień odbioru."); return false; }
-        if (!tv || tv < fv){ fieldErr(w, "#dq-to", "Podaj dzień zwrotu (nie wcześniej niż odbiór)."); return false; }
+        if (!resp){ fieldErr(w, "#dq-resp", "Wpisz osobę odpowiedzialną za sprzęt."); return false; }
+        if (!fv){ fieldErr(w, "#dq-from", "Podaj, od kiedy sprzęt jest potrzebny."); return false; }
+        if (!tv || tv < fv){ fieldErr(w, "#dq-to", "Podaj, do kiedy sprzęt jest potrzebny (nie wcześniej niż „od”)."); return false; }
         var items = list.map(function(c){ return {itemId:c.itemId, itemName:S.cat[c.itemId].n, qty:c.qty}; });
         var personal = unit === PERSONAL, t = now();
-        var docData = {source:"app", uid:ACC().uid, email:ACC().email, name:name, account:ACC().name, phone:$("#dq-phone", w).value.trim(), unit:personal ? "" : unit, personal:personal,
+        var docData = {source:"app", uid:ACC().uid, email:ACC().email, name:ACC().name || resp, account:ACC().name || "", resp:resp, useDates:true, phone:$("#dq-phone", w).value.trim(), unit:personal ? "" : unit, personal:personal,
           items:items, what:items.map(function(x){ return x.itemName + (x.qty > 1 ? " ×" + x.qty : ""); }).join(", "), from:fv, to:tv,
           purpose:$("#dq-purpose", w).value.trim(), note:$("#dq-note", w).value.trim(), status:"nowy", at:t, updatedAt:t};
         await retry(function(){ return S.db.collection("requests").doc().set(docData); });
@@ -480,6 +510,35 @@
       });
     }, {noFocus:true});
   }
+  /* 29.11 (zgłoszenie Kuby): drużynowy widzi to, co biuro naprawdę zaplanowało albo wydało, a nie swoją pierwotną prośbę.
+     Czego biuro nie wyda, jest przekreślone. Listy zapisuje biuro: plannedList przy planowaniu, issuedList przy wydaniu. */
+  function myReqItems(r){
+    var st = r.status || "nowy", req = Array.isArray(r.items) ? r.items : [];
+    var base = null, mode = "", rest = [];
+    var outSt = ["wydany", "czesciowo", "zwrocony"].indexOf(st) >= 0 || (st === "zaplanowany" && Array.isArray(r.issuedList) && r.issuedList.length);
+    if (outSt && Array.isArray(r.issuedList)){ base = r.issuedList; mode = "out"; rest = Array.isArray(r.plannedList) ? r.plannedList : []; }
+    else if (st === "zaplanowany" && Array.isArray(r.plannedList)){ base = r.plannedList; mode = "plan"; }
+    var same = function(a, b){ return a.itemId && b.itemId ? a.itemId === b.itemId : norm(a.itemName || "") === norm(b.itemName || ""); };
+    var li = function(x, tag, cls, note){ var q = +x.qty || 1; return '<li' + (cls ? ' class="' + cls + '"' : "") + '><span>' + esc(x.itemName || "?") + (q > 1 ? ' <span class="qty">×' + q + '</span>' : "") + (note ? '<small class="rq-note">Uwagi przy zwrocie: ' + esc(note) + '</small>' : "") + '</span>' + (tag ? '<span class="' + (cls === "rq-drop" ? "t-late" : cls === "rq-plan" ? "t-plan" : "muted") + '">' + tag + '</span>' : "") + '</li>'; };
+    if (!base) return '<ul class="req-items">' + req.map(function(x){ return li(x); }).join("") + '</ul>';
+    var got = function(y){ return base.concat(rest).filter(function(x){ return same(x, y); }).reduce(function(s, x){ return s + (+x.qty || 1); }, 0); };
+    var rows = base.map(function(x){
+      var asked = req.find(function(y){ return same(x, y); }), q = +x.qty || 1, aq = asked ? (+asked.qty || 1) : 0;
+      var tag = !asked && req.length ? "dodane przez biuro" : aq > got(asked) ? "prośba: ×" + aq : "";
+      if (mode === "out"){
+        var lost = +x.lost || 0, ret = +x.ret || 0, extraTag = "";
+        if (lost) extraTag = "nie wróciło " + lost + " szt.";
+        else if (st === "czesciowo" && x.back) extraTag = "już oddane";
+        else if (st === "czesciowo" && ret > 0) extraTag = "oddane " + ret + " z " + q;
+        if (extraTag) tag = (tag ? tag + " · " : "") + extraTag;
+      }
+      return li(x, tag, "", mode === "out" ? x.note : "");
+    });
+    // reszta po częściowym wydaniu: czeka na odbiór
+    rest.forEach(function(x){ rows.push(li(x, "do odbioru" + (r.plannedPickup ? " " + fmtYMD(r.plannedPickup) : ""), "rq-plan")); });
+    req.forEach(function(y){ if (!base.concat(rest).some(function(x){ return same(x, y); })) rows.push(li(y, mode === "out" ? "nie wydano" : "biuro nie wyda", "rq-drop")); });
+    return '<ul class="req-items">' + rows.join("") + '</ul>';
+  }
   function viewMyRequests(){
     var rs = S.myreq.slice().sort(function(a, b){ return String(b.at || "").localeCompare(String(a.at || "")); });
     var head = '<div class="head"><div class="head-text"><div class="eyebrow">Twoje prośby o sprzęt</div><h1>Moje wnioski</h1></div></div>';
@@ -487,15 +546,23 @@
     return head + rs.map(function(r){
       var st = DSTATUS[r.status || "nowy"] || DSTATUS.nowy;
       var info = [];
-      if (r.status === "zaplanowany") info.push("Przyjęty. Odbiór: " + fmtYMD(r.plannedPickup || r.from) + ((r.plannedDue || r.to) ? ", zwrot do " + fmtYMD(r.plannedDue || r.to) : "") + ".");
-      if (r.status === "wydany") info.push("Sprzęt wydany" + (r.issuedAt ? " " + fmtDate(r.issuedAt) : "") + ".");
-      if (r.status === "czesciowo") info.push("Sprzęt wydany" + (r.issuedAt ? " " + fmtDate(r.issuedAt) : "") + ". Część już wróciła do magazynu, reszta jest jeszcze u Was.");
-      if (r.status === "zwrocony") info.push("Wszystko wróciło do magazynu" + (r.returnedAt ? " " + fmtDate(r.returnedAt) : "") + ". Dziękujemy!");
+      // 29.11: kto przyjął i kto wydał; odbiór i zwrot to terminy ustalone przez biuro
+      var by = function(n){ return n ? " przez: " + n : ""; };
+      var partOut = Array.isArray(r.issuedList) && r.issuedList.length && Array.isArray(r.plannedList) && r.plannedList.length;
+      if (r.status === "zaplanowany" && partOut) info.push("Część sprzętu już wydano i wróciła. Reszta do odbioru " + fmtYMD(r.plannedPickup) + ".");
+      else if (r.status === "zaplanowany") info.push("Przyjęty" + by(r.plannedBy) + ". Odbiór: " + fmtYMD(r.plannedPickup || r.from) + ((r.plannedDue || (!r.useDates && r.to)) ? ", zwrot do " + fmtYMD(r.plannedDue || r.to) : "") + ".");
+      var late = (r.status === "wydany" || r.status === "czesciowo") && r.returnDue && r.returnDue < todayYMD();
+      var dueTxt = r.returnDue ? (late ? " Termin zwrotu minął " + fmtYMD(r.returnDue) + ", oddajcie sprzęt jak najszybciej." : " Zwrot do " + fmtYMD(r.returnDue) + ".") : "";
+      var lostAny = (r.issuedList || []).some(function(x){ return +x.lost > 0; });
+      if (r.status === "wydany") info.push("Sprzęt wydany" + (r.issuedAt ? " " + fmtDate(r.issuedAt) : "") + by(r.issuedBy) + "." + dueTxt + (partOut ? " Reszta do odbioru " + fmtYMD(r.plannedPickup) + "." : ""));
+      if (r.status === "czesciowo") info.push("Sprzęt wydany" + (r.issuedAt ? " " + fmtDate(r.issuedAt) : "") + by(r.issuedBy) + ". Część już wróciła do magazynu, reszta jest jeszcze u Was." + dueTxt + (partOut ? " Rzeczy do odbioru: " + fmtYMD(r.plannedPickup) + "." : ""));
+      if (r.status === "zwrocony") info.push(lostAny ? "Wypożyczenie zamknięte" + (r.returnedAt ? " " + fmtDate(r.returnedAt) : "") + ". Część sprzętu nie wróciła (zaznaczone wyżej)." : "Wszystko wróciło do magazynu" + (r.returnedAt ? " " + fmtDate(r.returnedAt) : "") + ". Dziękujemy!");
+      if (late) st = ["late", "po terminie"];
       if (r.status === "odrzucony") info.push("Biuro odrzuciło wniosek." + (r.reason ? " Powód: " + r.reason : ""));
       if (r.status === "nowy" || !r.status) info.push("Biuro hufca jeszcze go nie rozpatrzyło.");
-      return '<section class="grp"><div class="grp-head"><div class="grp-who"><div class="who-big">' + esc(r.personal ? PERSONAL : (r.unit || "")) + '</div><p class="meta">' + esc(["termin " + rangeTxt(r.from, r.to), r.purpose ? "cel: " + r.purpose : "", r.at ? "wysłany " + fmtDate(r.at) : ""].filter(Boolean).join(" · ")) + '</p></div><span class="chip ' + st[0] + '">' + st[1] + '</span></div>'
-        + '<ul class="req-items">' + (r.items || []).map(function(x){ return '<li><span>' + esc(x.itemName) + (x.qty > 1 ? ' <span class="qty">×' + x.qty + '</span>' : "") + '</span></li>'; }).join("") + '</ul>'
-        + (r.status === "zaplanowany" && r.plannedItems && r.plannedItems !== r.what ? '<p class="meta">Przygotują: ' + esc(r.plannedItems) + '</p>' : "")
+      return '<section class="grp"><div class="grp-head"><div class="grp-who"><div class="who-big">' + esc(r.personal ? PERSONAL : (r.unit || "")) + '</div><p class="meta">' + esc([(r.useDates ? "termin wypożyczenia " : "termin ") + rangeTxt(r.from, r.to), r.resp && r.resp !== r.account ? "odpowiada: " + r.resp : "", r.purpose ? "cel: " + r.purpose : "", r.at ? "wysłany " + fmtDate(r.at) : ""].filter(Boolean).join(" · ")) + '</p></div><span class="chip ' + st[0] + '">' + st[1] + '</span></div>'
+        + myReqItems(r)
+        + (r.status === "zaplanowany" && !Array.isArray(r.plannedList) && !Array.isArray(r.issuedList) && r.plannedItems && r.plannedItems !== r.what ? '<p class="meta">Przygotują: ' + esc(r.plannedItems) + '</p>' : "")
         + '<p class="meta">' + esc(info.join(" ")) + '</p>'
         + ((r.status || "nowy") === "nowy" ? '<div class="actions"><button type="button" class="btn btn-sm btn-ghost btn-danger" data-act="d-cancel" data-id="' + r.id + '">Anuluj wniosek</button></div>' : "")
         + '</section>';
@@ -621,7 +688,7 @@
       case "d-rm": { S.dcart = S.dcart.filter(function(x){ return x.itemId !== id; }); saveDcart(); if (b.dataset.keep){ var w = $("#sheet"); if (w && w.refreshRows) w.refreshRows(); else closeSheet(); } else closeSheet(); render(); break; }
       case "d-cart": dCart(); break;
       case "d-send": dSend(); break;
-      case "d-cancel": (async function(){ b.disabled = true; try { await retry(function(){ return S.db.doc("requests/" + id).update({status:"anulowany", updatedAt:now()}); }); toast("Anulowano wniosek."); } catch (err){ b.disabled = false; handleErr(err); } })(); break;
+      case "d-cancel": (async function(){ var rq = S.myreq.find(function(x){ return x.id === id; }); if (rq && (rq.status || "nowy") !== "nowy"){ toast("Biuro już rozpatrzyło ten wniosek, więc nie da się go anulować. Napisz do biura hufca."); return; } b.disabled = true; try { await retry(function(){ return S.db.doc("requests/" + id).update({status:"anulowany", updatedAt:now()}); }); toast("Anulowano wniosek."); } catch (err){ b.disabled = false; handleErr(err); } })(); break;
       case "u-add": if (isAdmin()) usersAdd(); break;
       case "u-approve": (async function(){ var p = S.access.find(function(a){ return a.id === b.dataset.uid; }); if (!p) return; var sel = document.querySelector('.u-prole[data-uid="' + CSS.escape(p.id) + '"]'), r = sel ? sel.value : "druzynowy", m = String(p.email).toLowerCase(); b.disabled = true;
           try { await retry(function(){ return S.db.doc("roles/" + m).set({role:r, name:p.name || "", addedAt:now(), addedBy:ACC().uid}); }); await retry(function(){ return S.db.doc("access/" + p.id).delete(); }); logEv("users", "Nadano dostęp: " + m + " (" + ROLE_LBL[r] + ")", {}); toast("Dodano: " + (p.name || m)); } catch (err){ b.disabled = false; handleErr(err); } })(); break;
