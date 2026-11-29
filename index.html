@@ -116,6 +116,9 @@ body.role-druzynowy .row-wrap .d-loc{margin:0;min-width:0;overflow:hidden;text-o
 .dk-mem .chip{max-width:none}
 .dk-mem .d-loc{margin:0;overflow-wrap:anywhere}
 .dk-mn{font:600 13px/1 var(--f-mono)}
+.req-items li.rq-drop{background:transparent;border-style:dashed}
+.req-items .rq-note{display:block;margin-top:3px;font-size:13px;color:var(--warn);white-space:normal}
+.req-items li.rq-drop > span:first-child{text-decoration:line-through;color:var(--ink-3)}
 .d-where{margin:0;font-size:15px;color:var(--ink-2)}
 </style>
 <script>
@@ -595,7 +598,7 @@ button.row{width:100%;text-align:left;font:inherit;color:inherit;background:var(
 
 .req-items{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:4px}
 .req-items li{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);font-size:15px}
-.req-items li > span:last-child{font-size:13px;white-space:nowrap}
+.req-items li > span + span{font-size:13px;white-space:nowrap}
 .t-ok{color:var(--ok)}
 .ev-chg{background:var(--surface-2);color:var(--ink-2);border:1px solid var(--line)}
 .ev-gone{background:var(--surface-2);color:var(--ink-3);border:1px dashed var(--line)}
@@ -686,7 +689,7 @@ const S = {
   rooms:new Map(), boxes:new Map(), items:new Map(), alias:new Map(),
   active:[], loans:[], issues:[],
   got:{rooms:false, boxes:false, items:false, active:false, loans:false, issues:false, plans:false, requests:false, config:false, log:false},
-  q:"", lentFilter:"all", histLimit:60, pendingRender:false, scanMode:null,
+  q:"", lentFilter:"requests", histLimit:60, pendingRender:false, scanMode:null,
   last:{roomId:"", boxId:""},
   lab:{fmt:"m", skip:0, blank:0, copies:1, cut:false, room:"", noLabel:false, types:{room:true, box:true, item:true}},
   labSel:new Set(), blankCodes:[],
@@ -789,7 +792,11 @@ const partTxt = p => p.qty > 1 ? `${p.name} ×${p.qty}` : p.name;
 const partsTxt = v => normParts(v).map(partTxt).join(", ");
 function placeTxt(roomId, boxId){ const r = S.rooms.get(roomId), b = boxId ? S.boxes.get(boxId) : null; return [r && r.name, b && b.name].filter(Boolean).join(" › "); }
 function rangeTxt(a, b){ if (a && b) return a === b ? fmtYMD(a) : `${fmtYMD(a)} – ${fmtYMD(b)}`; if (a) return `od ${fmtYMD(a)}`; if (b) return `do ${fmtYMD(b)}`; return ""; }
-function datesTxt(x){ return [x.useTo ? `używane do ${fmtYMD(x.useTo)}` : "", x.due ? `zwrot do ${fmtYMD(x.due)}` : "bez terminu zwrotu"].filter(Boolean).join(" · "); }
+function datesTxt(x){
+  // przy rzeczach z wniosku pokazujemy pełny termin używania, który podał drużynowy (29.11)
+  const r = (x.reqId || x.requestId || x.planId) ? reqOf(x) : null, uf = r && r.useDates ? r.from : "";
+  return [x.useTo ? (uf && uf !== x.useTo ? `używane ${rangeTxt(uf, x.useTo)}` : `używane do ${fmtYMD(x.useTo)}`) : "", x.due ? `zwrot do ${fmtYMD(x.due)}` : "bez terminu zwrotu"].filter(Boolean).join(" · ");
+}
 function unitTxt(x){ return x.unit ? x.unit : (x.personal ? "osobiste" : ""); }
 function unitsList(){ const d = S.config.get("units"); const l = d && Array.isArray(d.list) ? d.list.filter(x => typeof x === "string" && x.trim()) : null; return l && l.length ? l : DEFAULT_UNITS; }
 function ymdOf(d){ return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
@@ -843,6 +850,21 @@ function roomStats(rid){
 function locText(i){ const r = S.rooms.get(i.roomId), b = i.boxId && S.boxes.get(i.boxId); return [r && r.name, b && b.name].filter(Boolean).join(" › "); }
 function uidSpan(id, fb, showFb){ return `<span data-uid="${esc(id)}" data-fb="${esc(fb)}">${(showFb || !S.user) ? esc(fb) : ""}</span>`; }
 function who(L){ return L.toUser ? uidSpan(L.toUser, L.to || "ktoś", true) : esc(L.to); }
+// 29.11: pogrubione jest zawsze imię osoby, która złożyła wniosek; osoba odpowiedzialna pokazuje się pod nim
+function reqWho(r){ return (r && (r.account || r.name)) || ""; }
+// co z planu zostaje po wydaniu: najpierw te same rzeczy, potem zamienniki o tej samej nazwie (np. namiot nr 3 zamiast nr 2)
+function planLeft(items, issued){
+  const base = n => norm(String(n || "").replace(/[\s,]*(?:nr\.?|no\.?|#)\s*\d+\s*$/i, ""));
+  const pool = issued.map(x => ({...x, q:+x.qty || 1})), rest = items.map(x => ({...x, q:+x.qty || 1}));
+  for (const p of rest){ const m = pool.find(y => y.itemId === p.itemId && y.q > 0); if (m){ const u = Math.min(m.q, p.q); m.q -= u; p.q -= u; } }
+  for (const p of rest){ if (p.q <= 0) continue; const nm = base((S.items.get(p.itemId) || {}).name || p.itemName); for (const m of pool){ if (p.q <= 0) break; if (m.q > 0 && !rest.some(z => z.itemId === m.itemId) && base(m.itemName) === nm){ const u = Math.min(m.q, p.q); m.q -= u; p.q -= u; } } }
+  return rest.filter(p => p.q > 0).map(p => ({itemId:p.itemId, itemName:p.itemName || "", qty:p.q}));
+}
+function reqNowStatus(id){ const r = (S.requests || []).find(x => x.id === id); if (!r) return "usunięty"; const s = r.status || "nowy"; return {czesciowo:"częściowo zwrócony", zwrocony:"zwrócony", anulowany:"anulowany przez drużynowego"}[s] || s; }
+function reqResp(r){ return r ? (r.resp != null ? r.resp : (r.name || "")) : ""; }
+function reqOf(x){ const rs = S.requests || [], id = x.reqId || x.requestId; let r = id ? rs.find(q => q.id === id) : null; if (!r && x.planId) r = rs.find(q => q.planId === x.planId); return r || null; }
+function reqBy(x){ return x.reqBy || reqWho(reqOf(x)); }
+function respNote(x){ const b = reqBy(x); return b && x.to && norm(x.to) !== norm(b) ? `osoba odpowiedzialna: ${x.to}` : ""; }
 function fromWho(x){ return x.fromUser ? uidSpan(x.fromUser, x.from || "ktoś", true) : esc(x.from); }
 function thumb(e, kind){ return (e && e.photo) ? `<img class="thumb" src="${esc(INW_BLOB(e.photo))}" data-blob="${esc(e.photo)}" alt="" loading="lazy">` : `<span class="thumb ph">${IC[kind]}</span>`; }
 async function retry(fn){ try { return await fn(); } catch (e){ if (e && e.code === "unavailable"){ await new Promise(r => setTimeout(r, 400 + Math.random() * 600)); return await fn(); } throw e; } }
@@ -1127,10 +1149,11 @@ function lentRow(l){
 }
 function viewLent(){
   if (!ready()) return loadingView();
-  const f = ["all", "plans", ...(FEAT_REQ ? ["requests"] : []), "issues"].includes(S.lentFilter) ? S.lentFilter : "all";
+  const f = [...(FEAT_REQ ? ["requests"] : []), "plans", "all", "issues"].includes(S.lentFilter) ? S.lentFilter : (FEAT_REQ ? "requests" : "all");
   const openIss = S.issues.filter(x => x.open && S.items.has(x.itemId));
   const newReq = S.requests.filter(r => (r.status || "nowy") === "nowy").length;
-  const segs = `<div class="seg" role="group" aria-label="Widok">${segBtnF(f, "all", `Wypożyczone${S.active.length ? ` (${S.active.length})` : ""}`)}${segBtnF(f, "plans", `Zaplanowane${S.plans.length ? ` (${S.plans.length})` : ""}`)}${FEAT_REQ ? segBtnF(f, "requests", `Wnioski${newReq ? ` (${newReq})` : ""}`) : ""}${segBtnF(f, "issues", `Braki i usterki${openIss.length ? ` (${openIss.length})` : ""}`)}</div>`;
+  // kolejność jak praca kwatermistrza (29.11): wnioski → zaplanowane → wypożyczone → braki i usterki
+  const segs = `<div class="seg" role="group" aria-label="Widok">${FEAT_REQ ? segBtnF(f, "requests", `Wnioski${newReq ? ` (${newReq})` : ""}`) : ""}${segBtnF(f, "plans", `Zaplanowane${S.plans.length ? ` (${S.plans.length})` : ""}`)}${segBtnF(f, "all", `Wypożyczone${S.active.length ? ` (${S.active.length})` : ""}`)}${segBtnF(f, "issues", `Braki i usterki${openIss.length ? ` (${openIss.length})` : ""}`)}</div>`;
   const title = {all:"Wypożyczone", plans:"Zaplanowane", requests:"Wnioski", issues:"Do naprawy"}[f];
   const head = `<div class="head"><div class="head-text"><div class="eyebrow">Kto co ma</div><h1>${title}</h1></div></div>`;
   if (f === "issues") return `${head}${segs}${openIss.length ? `<section class="issues">${openIss.map(x => issueRow(x, true)).join("")}</section><p class="hint">Otwórz przedmiot, żeby oznaczyć usterkę jako naprawioną.</p>` : `<div class="empty"><h2>Nic nie czeka na naprawę</h2><p>Braki i usterki zgłoszone przy zwrocie albo ręcznie pojawią się tutaj, dopóki ktoś ich nie załatwi.</p></div>`}`;
@@ -1759,12 +1782,12 @@ function labelChip(i){
   const st = i.label === true ? ["ok", "✓ ma naklejkę"] : i.label === false ? ["warn", "brak naklejki"] : ["mute", "naklejka: nie sprawdzono"];
   return `<div class="label-st"><span class="chip ${st[0]}">${st[1]}</span>${S.canWrite ? `<button type="button" class="link-btn" data-act="label-toggle" data-id="${i.id}">${i.label === true ? "zgłoś brak naklejki" : "oznacz: naklejona"}</button>` : ""}</div>`;
 }
-function groupKey(l){ return (l.unit || (l.personal ? "~osobiste" : "")) + "|" + norm(l.to || ""); }
+function groupKey(l){ return (l.unit || (l.personal ? "~osobiste" : "")) + "|" + norm(reqBy(l) || l.to || ""); }
 function segBtnF(cur, v, t){ return `<button type="button" data-act="lent-filter" data-f="${v}" aria-pressed="${cur === v}">${esc(t)}</button>`; }
 function groupCard(g){
   const l0 = g.ls[0], n = g.ls.length, ids = g.ls.map(l => l.id).join(","), email = (g.ls.find(l => l.email) || {}).email || "";
   return `<section class="grp${g.late ? " late" : ""}">
-    <div class="grp-head"><div class="grp-who"><div class="who-big">${who(l0)}</div><p class="meta">${[unitTxt(l0), email, `${n} ${pl(n, "pozycja", "pozycje", "pozycji")}`].filter(Boolean).map(esc).join(" · ")}</p></div>${g.late ? `<span class="chip late">po terminie</span>` : (g.due ? `<span class="chip lent">do ${esc(fmtYMD(g.due))}</span>` : "")}</div>
+    <div class="grp-head"><div class="grp-who"><div class="who-big">${reqBy(l0) ? esc(reqBy(l0)) : who(l0)}</div><p class="meta">${[unitTxt(l0), respNote(l0), email, `${n} ${pl(n, "pozycja", "pozycje", "pozycji")}`].filter(Boolean).map(esc).join(" · ")}</p></div>${g.late ? `<span class="chip late">po terminie</span>` : (g.due ? `<span class="chip lent">do ${esc(fmtYMD(g.due))}</span>` : "")}</div>
     <div class="list">${g.ls.map(lentRow).join("")}</div>
     ${S.canWrite ? `<div class="actions"><button type="button" class="btn btn-sm btn-primary" data-act="return-many" data-ids="${ids}">${n > 1 ? `Przyjmij zwrot (${n})` : "Przyjmij zwrot"}</button><button type="button" class="btn btn-sm" data-act="loan-extend" data-ids="${ids}">${IC.cal}<span>Przedłuż</span></button><button type="button" class="btn btn-sm btn-ghost" data-act="group-more" data-ids="${ids}" aria-label="Więcej opcji">${IC.more}<span>Więcej</span></button></div>` : ""}
   </section>`;
@@ -1818,14 +1841,18 @@ function openLend(list, opt = {}){
   const D = opt.fromCart ? cartDraft() : null;
   const st = {rows:(list || []).filter(x => x && S.items.has(x.itemId)).map(x => { const i = S.items.get(x.itemId); return {itemId:x.itemId, qty:Math.max(1, Math.min(qtyOf(i) || 1, +x.qty || 1)), off:new Set(), label:i.label === true}; }), mode:fixed || opt.mode || (D && D.mode === "plan" ? "plan" : null) || (R ? "plan" : "now")};
   if (!st.rows.length && !R && !P){ toast("Najpierw wybierz, co wypożyczasz.", "err"); return; }
-  const src = P || (R ? {unit:R.unit, to:R.name, email:R.email, purpose:R.purpose, pickup:R.from, useFrom:R.from, useTo:R.to, due:R.to, note:R.note} : (D || {}));
+  // 29.11: wniosek podaje tylko termin wypożyczenia (dni używania). Odbiór wpisuje biuro, zwrot podpowiadamy 3 dni po końcu używania.
+  const src = P || (R ? (R.useDates ? {unit:R.unit, personal:R.personal, to:reqResp(R), email:R.email, purpose:R.purpose, pickup:"", useTo:R.to, due:R.to ? ymdAdd(R.to, 3) : "", note:R.note}
+    : {unit:R.unit, personal:R.personal, to:reqResp(R), email:R.email, purpose:R.purpose, pickup:R.from, useFrom:R.from, useTo:R.to, due:R.to, note:R.note}) : (D || {}));
+  const rb = R ? reqWho(R) : P ? reqBy(P) : "";
   const units = unitsList(), unitVal = src.personal ? PERSONAL : (src.unit || "");
   const unitOpts = [...units, ...(unitVal && unitVal !== PERSONAL && !units.includes(unitVal) ? [unitVal] : [])];
   const purposes = [...new Set([...S.loans, ...S.plans].map(l => l.purpose).filter(Boolean))].slice(0, 40);
   const title = opt.plan ? "Wydaj zaplanowane" : opt.editPlan ? "Zmień zaplanowane" : R ? (st.mode === "now" ? "Wniosek: wydaj teraz" : "Wniosek: zaplanuj wydanie") : "Wypożycz";
-  const today = todayYMD(), canAdd = !!(R || opt.editPlan || opt.fromCart);
+  // 29.11: przy wydawaniu zaplanowanego też można dobrać rzecz (np. zamiennik, gdy zaplanowana jest zajęta)
+  const today = todayYMD(), canAdd = !!(R || opt.plan || opt.editPlan || opt.fromCart);
   openSheet(title, `<form class="f" novalidate>
-    ${R ? `<div class="ref-box"><b>Prośba z wniosku${R.name ? ` (${esc(R.name)})` : ""}:</b>\n${esc(R.what || "—")}${R.from ? `\nTermin: ${esc(rangeTxt(R.from, R.to))}` : ""}${R.note ? `\nUwagi: ${esc(R.note)}` : ""}</div>` : ""}
+    ${R ? `<div class="ref-box"><b>Prośba z wniosku${reqWho(R) ? ` (${esc(reqWho(R))})` : ""}:</b>\n${esc(R.what || "—")}${reqResp(R) && norm(reqResp(R)) !== norm(reqWho(R)) ? `\nOsoba odpowiedzialna: ${esc(reqResp(R))}` : ""}${R.from ? `\nTermin wypożyczenia: ${esc(rangeTxt(R.from, R.to))}${R.useDates ? " (dni używania)" : ""}` : ""}${R.note ? `\nUwagi: ${esc(R.note)}` : ""}</div>` : ""}
     <section class="ldsec"><span class="flabel">Co wydajesz</span><div class="lrows" id="ld-rows"></div>
       ${canAdd ? `<input id="ld-q" class="inp" placeholder="Dodaj rzecz: szukaj w spisie albo wpisz kod" autocomplete="off" aria-label="Dodaj rzecz"><div id="ld-res" class="list ld-res" hidden></div>` : ""}</section>
     <div class="grid2 stack">
@@ -1838,13 +1865,14 @@ function openLend(list, opt = {}){
     ${fixed ? "" : `<fieldset class="field fs"><legend class="flabel">Kiedy</legend><div class="tri">${radio("ldm", "now", "Wydaję teraz", st.mode === "now")}${radio("ldm", "plan", "Zaplanuj na później", st.mode === "plan")}</div></fieldset>`}
     <div class="field" id="ld-pick-f"${st.mode === "plan" ? "" : " hidden"}><label for="ld-pick">Odbiór <span class="opt">(od tego dnia rzecz jest używana)</span></label><input id="ld-pick" type="date" min="${today}" value="${esc(src.pickup && src.pickup >= today ? src.pickup : "")}"></div>
     <div class="field"><label for="ld-until">Używane do</label><input id="ld-until" type="date" min="${esc(src.pickup && src.pickup > today ? src.pickup : today)}" value="${esc(src.useTo || "")}"></div>
-    <div class="field"><label for="ld-due">Zwrot do <span class="opt">(może być później niż koniec używania)</span></label><input id="ld-due" type="date" value="${esc(src.due || "")}"><div class="chips-row"><button type="button" class="chip-btn" data-due="end">dzień po końcu używania</button><button type="button" class="chip-btn" data-days="7">za tydzień</button><button type="button" class="chip-btn" data-days="14">za 2 tygodnie</button><button type="button" class="chip-btn" data-days="0">bez terminu</button></div></div>
+    <div class="field"><label for="ld-due">Zwrot do <span class="opt">(zwykle 3 dni po końcu używania)</span></label><input id="ld-due" type="date" value="${esc(src.due || "")}"><div class="chips-row"><button type="button" class="chip-btn" data-due="end">3 dni po końcu używania</button><button type="button" class="chip-btn" data-days="7">za tydzień</button><button type="button" class="chip-btn" data-days="14">za 2 tygodnie</button><button type="button" class="chip-btn" data-days="0">bez terminu</button></div></div>
     <div class="field"><label for="ld-note">Uwagi <span class="opt">(opcjonalnie)</span></label><input id="ld-note" maxlength="300" placeholder="np. odbierze w piątek po 17" value="${esc(src.note || "")}"></div>
     ${opt.fromCart ? `<p class="hint">Zamknięcie nie czyści koszyka ani wpisanych danych. Możesz dobrać rzeczy w spisie i wrócić.</p>` : ""}
     <div class="form-actions"><button type="button" class="btn" data-act="close-sheet">${opt.fromCart ? "Dobierz jeszcze" : "Anuluj"}</button><button type="submit" class="btn btn-primary" id="ld-go"></button></div>
   </form>`, w => {
     const form = $("form", w), rowsEl = $("#ld-rows", w), res = $("#ld-res", w), q = $("#ld-q", w);
     const pick = $("#ld-pick", w), until = $("#ld-until", w);
+    let dueAuto = !src.due || !!(R && R.useDates);
     const updOver = () => { const el = $("#ld-overdue", w), h = overdueHTML($("#ld-unit", w).value, $("#ld-to", w).value.trim()); el.innerHTML = h; el.hidden = !h; };
     updOver(); $("#ld-to", w).addEventListener("input", updOver);
     const saveDraft = () => { if (!opt.fromCart || !form.isConnected) return; const uv = $("#ld-unit", w).value; cartDraftSave({unit:uv === PERSONAL ? "" : uv, personal:uv === PERSONAL, to:$("#ld-to", w).value, email:$("#ld-mail", w).value, purpose:$("#ld-purpose", w).value, mode:st.mode, pickup:pick.value, useTo:until.value, due:$("#ld-due", w).value, note:$("#ld-note", w).value}); };
@@ -1869,8 +1897,8 @@ function openLend(list, opt = {}){
       const rm = e.target.closest('[data-f="rm"]');
       if (rm){ const k = +rm.closest(".lrow").dataset.k; st.rows.splice(k, 1); drawRows(); syncCart(); return; }
       const dd = e.target.closest("[data-days]");
-      if (dd){ const d = +dd.dataset.days; $("#ld-due", w).value = d ? ymdPlus(d) : ""; return; }
-      if (e.target.closest('[data-due="end"]')){ const u = $("#ld-until", w).value; if (!u){ fieldErr(w, "#ld-until", "Najpierw podaj, do kiedy rzecz będzie używana."); return; } $("#ld-due", w).value = ymdAdd(u, 1); return; }
+      if (dd){ const d = +dd.dataset.days; $("#ld-due", w).value = d ? ymdPlus(d) : ""; dueAuto = false; return; }
+      if (e.target.closest('[data-due="end"]')){ const u = $("#ld-until", w).value; if (!u){ fieldErr(w, "#ld-until", "Najpierw podaj, do kiedy rzecz będzie używana."); return; } $("#ld-due", w).value = ymdAdd(u, 3); dueAuto = false; return; }
       if (e.target.id === "ld-me"){ $("#ld-to", w).value = S.me.name || "Ja"; }
     });
     form.addEventListener("change", e => {
@@ -1885,11 +1913,16 @@ function openLend(list, opt = {}){
         return;
       }
       if (t.name === "ldm"){ st.mode = t.value; $("#ld-pick-f", w).hidden = st.mode !== "plan"; until.min = (st.mode === "plan" && pick.value) ? pick.value : todayYMD(); drawRows(); }
-      if (t.id === "ld-until"){ const d = $("#ld-due", w); if (!d.value && t.value) d.value = t.value; }
+      // zwrot podpowiada się sam (koniec używania + 3 dni), dopóki ktoś go nie wpisze ręcznie
+      if (t.id === "ld-until"){ const d = $("#ld-due", w); if ((dueAuto || !d.value) && t.value){ d.value = ymdAdd(t.value, 3); dueAuto = true; } }
+      if (t.id === "ld-due") dueAuto = false;
       if (t.id === "ld-pick"){ until.min = t.value || todayYMD(); }
       if (t.id === "ld-unit") updOver();
     });
     onSubmit(w, async () => {
+      // 29.11: dwie osoby z biura mogą naraz wziąć ten sam wniosek albo ten sam plan; drugi zapis by go zdublował
+      if (R && !opt.editPlan){ const cs = reqNowStatus(R.id); if (cs !== "nowy"){ toast(`Ten wniosek ktoś właśnie rozpatrzył (${cs}). Zamknij okno i sprawdź listę wniosków.`, "err"); return false; } }
+      if ((opt.plan || opt.editPlan) && !S.plans.some(p => p.id === (opt.plan || opt.editPlan).id)){ toast("To zaplanowane wydanie ktoś już wydał albo usunął. Zamknij okno i sprawdź listę.", "err"); return false; }
       if (!st.rows.length){ if (q) fieldErr(w, "#ld-q", "Dodaj co najmniej jedną rzecz."); else toast("Lista jest pusta. Dodaj rzeczy do koszyka.", "err"); return false; }
       const unitV = $("#ld-unit", w).value, personal = unitV === PERSONAL, unit = personal ? "" : unitV;
       if (!unitV){ fieldErr(w, "#ld-unit", "Wybierz jednostkę albo „Wypożyczenie osobiste”."); return false; }
@@ -1904,17 +1937,18 @@ function openLend(list, opt = {}){
       const t = now(), uTxt = unitTxt({unit, personal}), whoU = [to, uTxt].filter(Boolean).join(", ");
       if (st.mode === "plan"){
         const items = st.rows.map(r => { const i = S.items.get(r.itemId); return {itemId:r.itemId, itemName:i ? i.name : "", qty:qtyOf(i) > 1 ? r.qty : 1}; });
-        const doc = {items, unit, personal, to, email, purpose, pickup, useFrom, useTo, due, note, updatedAt:t, updatedBy:S.me.id};
+        const doc = {items, unit, personal, to, email, purpose, pickup, useFrom, useTo, due, note, reqBy:rb || null, updatedAt:t, updatedBy:S.me.id};
         const itTxt = x => (x || []).map(y => `${y.itemName || ""}${y.qty > 1 ? ` ×${y.qty}` : ""}`).join(", ");
         if (opt.editPlan){
           const o = opt.editPlan;
           await retry(() => S.db.doc("plans/" + o.id).update(doc));
+          if (o.requestId && S.requests.some(x => x.id === o.requestId)) await retry(() => S.db.doc("requests/" + o.requestId).update({plannedPickup:pickup, plannedDue:due || null, plannedItems:itTxt(items), plannedList:items, updatedAt:t}));
           const df = diffTxt([["odbiór", fmtYMD(o.pickup), fmtYMD(pickup)], ["jednostka", unitTxt(o), uTxt], ["osoba", o.to, to], ["e-mail", o.email, email], ["cel", o.purpose, purpose], ["używane do", fmtYMD(o.useTo), fmtYMD(useTo)], ["zwrot do", fmtYMD(o.due), fmtYMD(due)], ["rzeczy", itTxt(o.items), itTxt(items)], ["uwagi", o.note, note]]);
           if (df) logEv("plan", `Zmieniono plan wydania: ${whoU}`, {plan:o.id, unit:uTxt, d:df});
         } else {
           const pid = rid();
           await retry(() => S.db.doc("plans/" + pid).set({...doc, createdAt:t, createdBy:S.me.id, requestId:R ? R.id : null}));
-          if (R) await retry(() => S.db.doc("requests/" + R.id).update({status:"zaplanowany", planId:pid, plannedPickup:pickup, plannedDue:due || null, plannedItems:itTxt(items), updatedAt:t}));
+          if (R) await retry(() => S.db.doc("requests/" + R.id).update({status:"zaplanowany", planId:pid, plannedPickup:pickup, plannedDue:due || null, plannedItems:itTxt(items), plannedList:items, plannedBy:S.me.name || "", updatedAt:t}));
           logEv("plan", `Zaplanowano wydanie na ${fmtYMD(pickup)}: ${whoU}`, {plan:pid, req:R ? R.id : "", unit:uTxt, d:[itTxt(items), purpose ? `cel: ${purpose}` : "", datesTxt({useTo, due}), R ? "z wniosku" : ""].filter(Boolean).join(" · ")});
         }
         if (opt.fromCart){ S.cart = []; saveCart(); cartDraftClear(); }
@@ -1929,22 +1963,31 @@ function openLend(list, opt = {}){
         if (n > av){ toast(av > 0 ? `${i.name}: wolnych jest tylko ${av} szt.` : `${i.name}: nie ma teraz wolnych sztuk.`, "err"); drawRows(); return false; }
       }
       const batch = rid();
+      // drużynowy w „Moich wnioskach” widzi to, co naprawdę wydano, i kto wydał (29.11)
+      const issued = st.rows.map(r => { const i = S.items.get(r.itemId); return {itemId:r.itemId, itemName:i.name, qty:qtyOf(i) > 1 ? r.qty : 1}; });
+      const rq0 = S.requests.find(x => x.id === ((opt.plan && opt.plan.requestId) || (R && R.id)));
+      // kolejna część tego samego wniosku: zostaje data pierwszego wydania, listę przelicza synchronizacja
+      const reqUp = rq0 && rq0.issuedAt ? {status:"wydany", issuedBy:S.me.name || "", updatedAt:t} : {status:"wydany", issuedAt:t, issuedBy:S.me.name || "", issuedList:issued, updatedAt:t};
+      let leftN = 0;
       for (const r of st.rows){
         const i = S.items.get(r.itemId), n = qtyOf(i) > 1 ? r.qty : 1, parts = normParts(i.parts);
         const partsOut = parts.filter((p, j) => !r.off.has(j)), partsMissing = parts.filter((p, j) => r.off.has(j));
         const lid = rid();
-        await retry(() => S.db.doc("loans/" + lid).set({itemId:i.id, itemName:i.name, qty:n, unit, personal, to, toUser:null, email, purpose, useFrom, useTo, due, note, out:t, outBy:S.me.id, partsOut, partsMissing, open:true, back:null, backBy:null, backNote:"", batch, fromRoomId:i.roomId || null, fromBoxId:i.boxId || null, planId:opt.plan ? opt.plan.id : null, reqId:(opt.plan && opt.plan.requestId) || (R ? R.id : null)}));
+        await retry(() => S.db.doc("loans/" + lid).set({itemId:i.id, itemName:i.name, qty:n, unit, personal, to, toUser:null, email, purpose, useFrom, useTo, due, note, out:t, outBy:S.me.id, partsOut, partsMissing, open:true, back:null, backBy:null, backNote:"", batch, reqBy:rb || null, fromRoomId:i.roomId || null, fromBoxId:i.boxId || null, planId:opt.plan ? opt.plan.id : null, reqId:(opt.plan && opt.plan.requestId) || (R ? R.id : null)}));
         if (r.label !== (i.label === true)) await retry(() => S.db.doc("items/" + i.id).update({label:r.label, updatedAt:t, updatedBy:S.me.id}));
         logEv("out", `Wydano: ${i.name}${n > 1 ? ` ×${n}` : ""}`, {at:t, item:i.id, loan:lid, unit:uTxt, d:[whoU, purpose ? `cel: ${purpose}` : "", datesTxt({useTo, due}), partsMissing.length ? `wydano bez: ${partsTxt(partsMissing)}` : "", opt.plan ? "z zaplanowanego wydania" : "", note ? `uwagi: ${note}` : ""].filter(Boolean).join(" · ")});
       }
       if (opt.plan){
-        await retry(() => S.db.doc("plans/" + opt.plan.id).delete());
-        if (opt.plan.requestId && S.requests.some(x => x.id === opt.plan.requestId)) await retry(() => S.db.doc("requests/" + opt.plan.requestId).update({status:"wydany", issuedAt:t, updatedAt:t}));
+        // 29.11: czego z planu nie wydano, zostaje zaplanowane pod tym samym wnioskiem (można to potem odrzucić)
+        const left = planLeft(opt.plan.items || [], issued); leftN = left.length;
+        if (left.length) await retry(() => S.db.doc("plans/" + opt.plan.id).update({items:left, partial:true, updatedAt:t, updatedBy:S.me.id}));
+        else await retry(() => S.db.doc("plans/" + opt.plan.id).delete());
+        if (opt.plan.requestId && S.requests.some(x => x.id === opt.plan.requestId)) await retry(() => S.db.doc("requests/" + opt.plan.requestId).update(left.length ? {...reqUp, plannedList:left, plannedItems:left.map(y => `${y.itemName}${y.qty > 1 ? ` ×${y.qty}` : ""}`).join(", ")} : {...reqUp, plannedList:null}));
       }
-      if (R) await retry(() => S.db.doc("requests/" + R.id).update({status:"wydany", issuedAt:t, updatedAt:t}));
+      if (R) await retry(() => S.db.doc("requests/" + R.id).update(reqUp));
       if (opt.fromCart){ S.cart = []; saveCart(); cartDraftClear(); }
       else if (st.rows.some(r => inCart(r.itemId))){ S.cart = S.cart.filter(c => !st.rows.some(r => r.itemId === c.itemId)); saveCart(); }
-      toast(`Wydano ${st.rows.length} ${pl(st.rows.length, "pozycję", "pozycje", "pozycji")}: ${to}`);
+      toast(`Wydano ${st.rows.length} ${pl(st.rows.length, "pozycję", "pozycje", "pozycji")}: ${to}${leftN ? `. Reszta (${leftN}) czeka w „Zaplanowanych”.` : ""}`);
       return true;
     });
   }, {noFocus:true});
@@ -1972,7 +2015,7 @@ function openReturn(ids){
       <div class="rrow-head"><div class="row-title">${esc(i ? i.name : l.itemName)}${n > 1 ? ` <span class="qty">×${n}</span>` : ""}</div>
       <p class="meta">${[who(l), unitTxt(l) ? esc(unitTxt(l)) : "", `od ${esc(fmtDate(l.out))}`, fromTxt ? `wzięte z: ${esc(fromTxt)}` : ""].filter(Boolean).join(" · ")}</p>${miss ? `<p class="meta">Wydano bez: ${esc(miss)}</p>` : ""}</div>
       ${n > 1 ? `<div class="field"><label for="rt-back-${k}">Ile sztuk wraca</label><input id="rt-back-${k}" data-f="back" type="number" inputmode="numeric" min="0" max="${n}" value="${n}"></div>
-      <fieldset class="field fs" data-f="rest-f" hidden><legend class="flabel" data-f="rest-l"></legend><div class="tri">${radio("rest" + k, "out", "nadal są u tej osoby", true)}${radio("rest" + k, "lost", "nie wrócą (zgubione, zniszczone)")}</div></fieldset>` : (multi ? `<label class="check"><input type="checkbox" data-f="skip"> jeszcze nie oddaje</label>` : "")}
+      <fieldset class="field fs" data-f="rest-f" hidden><legend class="flabel" data-f="rest-l"></legend><div class="tri">${radio("rest" + k, "out", "nadal są u tej osoby", true)}${radio("rest" + k, "lost", "nie wrócą (zgubione, zniszczone)")}</div></fieldset>` : `<div class="tri" role="group" aria-label="Co z tą rzeczą">${radio("one" + k, "back", "wraca", true)}${multi ? radio("one" + k, "out", "jeszcze nie oddaje") : ""}${radio("one" + k, "lost", "nie wróci (zgubiona, zniszczona)")}</div>`}
       <div class="rrow-body">
       ${S.rooms.size ? `<div class="grid2 stack"><div class="field"><label for="rt-room-${k}">Odłóż do</label><select id="rt-room-${k}" data-f="room">${roomOpts(r.from.roomId)}</select></div><div class="field"><label for="rt-box-${k}">Pudło</label><select id="rt-box-${k}" data-f="box">${boxOpts(r.from.roomId, r.from.boxId)}</select></div></div><p class="hint t-lent" data-f="move-h" hidden></p>` : ""}
       ${i ? `<label class="check"><input type="checkbox" data-f="label"${r.label ? " checked" : ""}> ma naklejkę</label>` : ""}
@@ -1987,7 +2030,8 @@ function openReturn(ids){
   </form>`, w => {
     const files = {}, form = $("form", w);
     const secOf = k => w.querySelector(`.rrow[data-k="${k}"]`);
-    const gotOf = k => { const s = secOf(k), b = s.querySelector('[data-f="back"]'), n = lq(rs[k].l); return b ? clampInt(b.value, 0, n) : (s.querySelector('[data-f="skip"]') && s.querySelector('[data-f="skip"]').checked ? 0 : n); };
+    const oneOf = k => (secOf(k).querySelector(`input[name="one${k}"]:checked`) || {}).value || "";
+    const gotOf = k => { const s = secOf(k), b = s.querySelector('[data-f="back"]'), n = lq(rs[k].l); return b ? clampInt(b.value, 0, n) : (oneOf(k) && oneOf(k) !== "back" ? 0 : n); };
     const destOf = k => { const s = secOf(k), r = s.querySelector('[data-f="room"]'), b = s.querySelector('[data-f="box"]'); return {roomId:r ? r.value : rs[k].from.roomId, boxId:b ? b.value : rs[k].from.boxId}; };
     const updMove = k => {
       const s = secOf(k), h = s.querySelector('[data-f="move-h"]'), i = rs[k].i; if (!h || !i) return;
@@ -2009,7 +2053,7 @@ function openReturn(ids){
       const t = e.target, s = t.closest(".rrow"); if (!s) return; const k = +s.dataset.k;
       if (t.dataset.f === "room"){ s.querySelector('[data-f="box"]').innerHTML = boxOpts(t.value, ""); updMove(k); }
       else if (t.dataset.f === "box") updMove(k);
-      else if (t.dataset.f === "skip"){ s.classList.toggle("off", t.checked); updMove(k); }
+      else if (t.name === "one" + k){ s.classList.toggle("off", t.value === "out"); updMove(k); }
       else if (t.dataset.f === "photo"){ const f = t.files && t.files[0]; const pv = s.querySelector('[data-f="ph-prev"]'); if (f){ files[k] = f; pv.src = URL.createObjectURL(f); pv.hidden = false; } }
       else if (t.dataset.f === "idmg" || /^s\d+$/.test(t.name || "")) updItem(s);
       else if (t.dataset.f === "dmg" || /^p\d+_\d+$/.test(t.name || "")) updPart(t.closest(".part-row"), k);
@@ -2026,7 +2070,7 @@ function openReturn(ids){
       for (const [k, r] of rs.entries()){
         const s = secOf(k), cur = S.active.find(x => x.id === r.l.id); if (!cur) continue;
         const n = lq(cur), got = Math.min(gotOf(k), n), rest = n - got;
-        const restMode = rest > 0 ? ((s.querySelector(`input[name="rest${k}"]:checked`) || {}).value || "out") : null;
+        const restMode = rest > 0 ? (oneOf(k) ? (oneOf(k) === "lost" ? "lost" : "out") : ((s.querySelector(`input[name="rest${k}"]:checked`) || {}).value || "out")) : null;
         if (got === 0 && restMode !== "lost") continue;
         const states = r.parts.map((p, j) => ({p, s:(s.querySelector(`input[name="p${k}_${j}"]:checked`) || {}).value || "ok", dmg:!!(s.querySelector(`[data-f="dmg"][data-j="${j}"]`) || {}).checked, d:((s.querySelector(`[data-f="pdesc"][data-j="${j}"]`) || {}).value || "").trim()}));
         const bad = states.find(x => x.s === "partial" && !x.d);
@@ -2080,7 +2124,7 @@ async function relocate(i, got, dest, loanId, stillOut, t){
   if (!willSplit(i, got, loanId, stillOut)){ await retry(() => S.db.doc("items/" + i.id).update({roomId, boxId, updatedAt:t, updatedBy:S.me.id})); return "move"; }
   const twin = [...S.items.values()].find(x => x.id !== i.id && x.roomId === roomId && (x.boxId || null) === boxId && norm(x.name) === norm(i.name));
   if (twin) await retry(() => S.db.doc("items/" + twin.id).update({qty:qtyOf(twin) + got, updatedAt:t, updatedBy:S.me.id}));
-  else { const id = newCode(); await retry(() => S.db.doc("items/" + id).set({name:i.name, roomId, boxId, qty:got, parts:normParts(i.parts), note:i.note || "", photo:null, label:false, codes:[], splitFrom:i.id, createdAt:t, createdBy:S.me.id, updatedAt:t, updatedBy:S.me.id})); }
+  else { const id = newCode(); await retry(() => S.db.doc("items/" + id).set({name:i.name, cat:i.cat || "", roomId, boxId, qty:got, parts:normParts(i.parts), note:i.note || "", photo:null, label:false, codes:[], splitFrom:i.id, createdAt:t, createdBy:S.me.id, updatedAt:t, updatedBy:S.me.id})); }
   await retry(() => S.db.doc("items/" + i.id).update({qty:Math.max(0, qtyOf(i) - got), updatedAt:t, updatedBy:S.me.id}));
   return twin ? "merge" : "split";
 }
@@ -2114,17 +2158,20 @@ function planCard(p){
   let short = false;
   const rows = items.map(x => { const i = S.items.get(x.itemId), q = +x.qty || 1, av = i ? avail(i) : 0; if (!i || av < q) short = true; return `<${i ? `a href="#${i.id}"` : "div"} class="row"><div class="row-main"><div class="row-title">${esc(i ? i.name : (x.itemName || "usunięte ze spisu"))}${q > 1 ? ` <span class="qty">×${q}</span>` : ""}</div><div class="row-sub">${i ? esc(`${locText(i)} · teraz dostępne ${av}`) : "nie ma już w spisie"}</div></div>${(!i || av < q) ? `<span class="chip late">za mało</span>` : ""}</${i ? "a" : "div"}>`; }).join("");
   return `<section class="grp${past ? " late" : ""}">
-    <div class="grp-head"><div class="grp-who"><div class="who-big">${esc(p.to || "")}</div><p class="meta">${[unitTxt(p), p.email, p.purpose ? `cel: ${p.purpose}` : ""].filter(Boolean).map(esc).join(" · ")}</p></div><span class="chip ${past ? "late" : today ? "ok" : "lent"}">${past ? `odbiór minął (${esc(fmtYMD(p.pickup))})` : today ? "odbiór dziś" : `odbiór ${esc(fmtYMD(p.pickup))}`}</span></div>
+    <div class="grp-head"><div class="grp-who"><div class="who-big">${esc(reqBy(p) || p.to || "")}</div><p class="meta">${[unitTxt(p), respNote(p), p.email, p.purpose ? `cel: ${p.purpose}` : ""].filter(Boolean).map(esc).join(" · ")}</p></div><span class="chip ${past ? "late" : today ? "ok" : "lent"}">${past ? `odbiór minął (${esc(fmtYMD(p.pickup))})` : today ? "odbiór dziś" : `odbiór ${esc(fmtYMD(p.pickup))}`}</span></div>
     <p class="meta">${esc(datesTxt(p))}</p>
+    ${p.partial ? `<p class="hint t-plan">${IC.cal}Reszta wniosku: część rzeczy już wydano. Jeśli tego nie wydacie, użyj „Więcej → Odrzuć resztę”.</p>` : ""}
     <div class="list">${rows || `<p class="muted pad">Brak rzeczy na liście.</p>`}</div>
     ${p.note ? `<p class="meta">Uwagi: ${esc(p.note)}</p>` : ""}
     ${short ? `<p class="hint t-late">Części rzeczy nie ma teraz w magazynie. Sprawdź przed odbiorem.</p>` : ""}
     ${S.canWrite ? `<div class="actions"><button type="button" class="btn btn-sm btn-primary" data-act="plan-issue" data-id="${p.id}">${IC.swap}<span>Wydaj</span></button><button type="button" class="btn btn-sm" data-act="plan-edit" data-id="${p.id}">${IC.edit}<span>Zmień</span></button><button type="button" class="btn btn-sm btn-ghost" data-act="plan-more" data-id="${p.id}" aria-label="Więcej opcji">${IC.more}<span>Więcej</span></button></div>` : ""}
   </section>`;
 }
+function planHasLoans(p){ return !!p.requestId && S.loans.some(l => l.reqId === p.requestId || l.planId === p.id); }
 function planDel(id){
   const p = S.plans.find(x => x.id === id); if (!p) return;
-  openSheet("Usunąć zaplanowane wydanie?", `<div class="f"><p class="lead">${esc(p.to || "")}${p.unit ? ` · ${esc(p.unit)}` : ""}, odbiór ${esc(fmtYMD(p.pickup))}. ${p.requestId ? "Wniosek wróci na listę nowych." : ""}</p><div class="form-actions"><button type="button" class="btn" data-act="close-sheet">Anuluj</button><button type="button" class="btn btn-danger-solid" data-act="plan-del-do" data-id="${id}">Usuń</button></div></div>`, null, {noFocus:true});
+  const part = planHasLoans(p);
+  openSheet(part ? "Odrzucić resztę wniosku?" : "Usunąć zaplanowane wydanie?", `<div class="f"><p class="lead">${esc(reqBy(p) || p.to || "")}${p.unit ? ` · ${esc(p.unit)}` : ""}, odbiór ${esc(fmtYMD(p.pickup))}. ${part ? "Te rzeczy nie zostaną wydane. Drużynowy zobaczy je we wniosku jako „nie wydano”." : p.requestId ? "Wniosek wróci na listę nowych." : ""}</p><div class="form-actions"><button type="button" class="btn" data-act="close-sheet">Anuluj</button><button type="button" class="btn btn-danger-solid" data-act="plan-del-do" data-id="${id}">${part ? "Odrzuć resztę" : "Usuń"}</button></div></div>`, null, {noFocus:true});
 }
 async function planDelDo(id, btn){
   const p = S.plans.find(x => x.id === id); if (!p){ closeSheet(); return; }
@@ -2132,8 +2179,12 @@ async function planDelDo(id, btn){
   try {
     await retry(() => S.db.doc("plans/" + id).delete());
     logEv("plan", `Usunięto plan wydania: ${[p.to, unitTxt(p)].filter(Boolean).join(", ")}`, {unit:unitTxt(p), d:[p.pickup ? `odbiór ${fmtYMD(p.pickup)}` : "", (p.items || []).map(y => `${y.itemName || ""}${y.qty > 1 ? ` ×${y.qty}` : ""}`).join(", ")].filter(Boolean).join(" · ")});
-    if (p.requestId && S.requests.some(r => r.id === p.requestId)) await retry(() => S.db.doc("requests/" + p.requestId).update({status:"nowy", planId:null, updatedAt:now()}));
-    closeSheet(); toast("Usunięto zaplanowane wydanie.");
+    if (p.requestId && S.requests.some(r => r.id === p.requestId)){
+      // część już wydana: wniosek zostaje wydany, tylko reszta znika; inaczej wniosek wraca do nowych
+      if (planHasLoans(p)) await retry(() => S.db.doc("requests/" + p.requestId).update({planId:null, plannedList:null, plannedPickup:null, plannedDue:null, plannedItems:null, updatedAt:now()}));
+      else await retry(() => S.db.doc("requests/" + p.requestId).update({status:"nowy", planId:null, plannedBy:null, plannedList:null, plannedPickup:null, plannedDue:null, plannedItems:null, updatedAt:now()}));
+    }
+    closeSheet(); toast(planHasLoans(p) ? "Odrzucono resztę wniosku." : "Usunięto zaplanowane wydanie.");
   } catch (e){ if (btn) btn.disabled = false; handleErr(e); }
 }
 function planMail(id){
@@ -2145,25 +2196,27 @@ function planMail(id){
 function viewRequests(){
   const order = {nowy:0, zaplanowany:1, wydany:2, czesciowo:2, zwrocony:3, odrzucony:4, anulowany:5};
   const rs = S.requests.slice().sort((a, b) => ((order[a.status || "nowy"] ?? 9) - (order[b.status || "nowy"] ?? 9)) || String(b.at || "").localeCompare(String(a.at || "")));
-  const open = rs.filter(r => ["nowy", "zaplanowany"].includes(r.status || "nowy")), done = rs.filter(r => !open.includes(r));
+  const planOf = r => S.plans.find(p => p.requestId === r.id || (r.planId && p.id === r.planId));
+  const open = rs.filter(r => ["nowy", "zaplanowany"].includes(r.status || "nowy") || planOf(r)), done = rs.filter(r => !open.includes(r));
   const top = `<p class="hint">Wnioski drużynowych z aplikacji. Każdy możesz od razu wydać albo zaplanować na dzień odbioru. Odrzucenie z powodem zobaczy osoba, która wysłała wniosek.</p>`;
   if (!rs.length) return `${top}<div class="empty"><h2>Brak wniosków</h2><p>Gdy drużynowy wyśle wniosek z aplikacji, pojawi się tutaj.</p></div>`;
   return `${top}${open.map(reqCard).join("") || `<p class="muted">Wszystkie wnioski są załatwione.</p>`}${done.length ? `<details class="done-d"><summary>Załatwione (${done.length})</summary><div class="done-list">${done.map(reqCard).join("")}</div></details>` : ""}`;
 }
 function reqCard(r){
+  const rPlan = S.plans.find(p => p.requestId === r.id || (r.planId && p.id === r.planId));
   const st = r.status || "nowy", cls = {nowy:"warn", zaplanowany:"lent", wydany:"ok", czesciowo:"lent", zwrocony:"mute", odrzucony:"mute"}[st] || "mute";
   const stTxt = {czesciowo:"częściowo zwrócony", zwrocony:"zwrócony"}[st] || st;
   return `<section class="grp">
-    <div class="grp-head"><div class="grp-who"><div class="who-big">${esc(r.name || "bez nazwiska")}</div><p class="meta">${[r.unit, r.email, r.phone].filter(Boolean).map(esc).join(" · ")}</p></div><span class="chip ${cls}">${esc(stTxt)}</span></div>
+    <div class="grp-head"><div class="grp-who"><div class="who-big">${esc(reqWho(r) || "bez nazwiska")}</div><p class="meta">${[r.personal ? PERSONAL : r.unit, reqResp(r) && norm(reqResp(r)) !== norm(reqWho(r)) ? `osoba odpowiedzialna: ${reqResp(r)}` : "", r.email, r.phone].filter(Boolean).map(esc).join(" · ")}</p></div><span class="chip ${cls}">${esc(stTxt)}</span></div>
     ${Array.isArray(r.items) && r.items.length ? `<ul class="req-items">${r.items.map(x => { const i = S.items.get(x.itemId), av = i ? avail(i) : 0, q = +x.qty || 1; return `<li><span>${esc((i && i.name) || x.itemName || "?")}${q > 1 ? ` <span class="qty">×${q}</span>` : ""}</span>${i ? `<span class="${av >= q ? "t-ok" : "t-late"}">${av >= q ? "dostępne teraz" : av > 0 ? `teraz wolne ${av}` : "teraz niedostępne"}</span>` : `<span class="t-late">nie ma w spisie</span>`}</li>`; }).join("")}</ul>` : `<div class="req-what">${esc(r.what || "—")}</div>`}
-    <p class="meta">${[(r.from || r.to) ? `termin ${rangeTxt(r.from, r.to)}` : "", r.purpose ? `cel: ${r.purpose}` : "", r.at ? `wysłany ${fmtDate(r.at)}` : ""].filter(Boolean).map(esc).join(" · ")}</p>
+    <p class="meta">${[(r.from || r.to) ? `termin wypożyczenia ${rangeTxt(r.from, r.to)}` : "", r.purpose ? `cel: ${r.purpose}` : "", r.at ? `wysłany ${fmtDate(r.at)}` : "", r.plannedBy ? `przyjęty przez: ${r.plannedBy}` : "", r.issuedBy ? `wydany przez: ${r.issuedBy}` : ""].filter(Boolean).map(esc).join(" · ")}</p>
     ${r.note ? `<p class="meta">Uwagi: ${esc(r.note)}</p>` : ""}${r.reason ? `<p class="meta">Powód odrzucenia: ${esc(r.reason)}</p>` : ""}
-    ${S.canWrite ? `<div class="actions">${st === "nowy" ? `<button type="button" class="btn btn-sm btn-primary" data-act="req-issue" data-id="${r.id}">${IC.swap}<span>Wydaj teraz</span></button><button type="button" class="btn btn-sm" data-act="req-plan" data-id="${r.id}">${IC.cal}<span>Zaplanuj</span></button>` : ""}${st === "zaplanowany" ? `${S.plans.some(p => p.id === r.planId) ? `<button type="button" class="btn btn-sm btn-primary" data-act="plan-issue" data-id="${esc(r.planId)}">${IC.swap}<span>Wydaj</span></button>` : ""}<button type="button" class="btn btn-sm" data-act="lent-filter" data-f="plans">Zobacz zaplanowane</button>` : ""}<button type="button" class="btn btn-sm" data-act="req-reply" data-id="${r.id}">${IC.mail}<span>Odpowiedz</span></button>${st === "nowy" ? `<button type="button" class="btn btn-sm btn-ghost" data-act="req-reject" data-id="${r.id}">Odrzuć</button>` : ""}${canFull() ? `<button type="button" class="btn btn-sm btn-ghost btn-danger" data-act="req-del" data-id="${r.id}">Usuń</button>` : ""}</div>` : ""}
+    ${S.canWrite ? `<div class="actions">${st === "nowy" ? `<button type="button" class="btn btn-sm btn-primary" data-act="req-issue" data-id="${r.id}">${IC.swap}<span>Wydaj teraz</span></button><button type="button" class="btn btn-sm" data-act="req-plan" data-id="${r.id}">${IC.cal}<span>Zaplanuj</span></button>` : ""}${st !== "nowy" && rPlan ? `<button type="button" class="btn btn-sm btn-primary" data-act="plan-issue" data-id="${esc(rPlan.id)}">${IC.swap}<span>${st === "zaplanowany" ? "Wydaj" : "Wydaj resztę"}</span></button><button type="button" class="btn btn-sm" data-act="lent-filter" data-f="plans">Zobacz zaplanowane</button>` : ""}<button type="button" class="btn btn-sm" data-act="req-reply" data-id="${r.id}">${IC.mail}<span>Odpowiedz</span></button>${st === "nowy" ? `<button type="button" class="btn btn-sm btn-ghost" data-act="req-reject" data-id="${r.id}">Odrzuć</button>` : ""}${canFull() ? `<button type="button" class="btn btn-sm btn-ghost btn-danger" data-act="req-del" data-id="${r.id}">Usuń</button>` : ""}</div>` : ""}
   </section>`;
 }
 function reqReply(id, extra){
   const r = S.requests.find(x => x.id === id); if (!r) return;
-  const first = String(r.name || "").split(/\s+/)[0], st = r.status || "nowy", p = r.planId ? S.plans.find(x => x.id === r.planId) : null;
+  const first = String(reqWho(r)).split(/\s+/)[0], st = r.status || "nowy", p = r.planId ? S.plans.find(x => x.id === r.planId) : null;
   let body;
   if (st === "odrzucony") body = `niestety nie możemy wydać sprzętu, o który prosisz${r.from ? ` na termin ${rangeTxt(r.from, r.to)}` : ""}.${r.reason ? `\n\nPowód: ${r.reason}` : ""}`;
   else if (p) body = `Twój wniosek jest przyjęty. Przygotujemy:\n${(p.items || []).map(x => `- ${(S.items.get(x.itemId) || {}).name || x.itemName}${(+x.qty || 1) > 1 ? ` ×${x.qty}` : ""}`).join("\n")}\n\nOdbiór: ${fmtYMD(p.pickup)}${p.due ? `\nZwrot do: ${fmtYMD(p.due)}` : ""}`;
@@ -2172,11 +2225,12 @@ function reqReply(id, extra){
 }
 function reqReject(id){
   const r = S.requests.find(x => x.id === id); if (!r) return;
-  openSheet("Odrzucić wniosek?", `<form class="f" novalidate><p class="sheet-lead">${esc(r.name || "")}${r.unit ? ` · ${esc(r.unit)}` : ""}</p><div class="field"><label for="f-reason">Powód <span class="opt">(opcjonalnie, trafi do odpowiedzi)</span></label><input id="f-reason" maxlength="300" placeholder="np. namioty są już wydane na ten termin"></div><div class="form-actions"><button type="button" class="btn" data-act="close-sheet">Anuluj</button><button type="submit" class="btn btn-danger-solid">Odrzuć i przygotuj odpowiedź</button></div></form>`, w => {
+  openSheet("Odrzucić wniosek?", `<form class="f" novalidate><p class="sheet-lead">${esc(reqWho(r))}${r.unit ? ` · ${esc(r.unit)}` : ""}</p><div class="field"><label for="f-reason">Powód <span class="opt">(opcjonalnie, trafi do odpowiedzi)</span></label><input id="f-reason" maxlength="300" placeholder="np. namioty są już wydane na ten termin"></div><div class="form-actions"><button type="button" class="btn" data-act="close-sheet">Anuluj</button><button type="submit" class="btn btn-danger-solid">Odrzuć i przygotuj odpowiedź</button></div></form>`, w => {
     onSubmit(w, async () => {
+      { const cs = reqNowStatus(id); if (cs !== "nowy"){ toast(`Ten wniosek ktoś właśnie rozpatrzył (${cs}). Zamknij okno i sprawdź listę wniosków.`, "err"); return false; } }
       const reason = $("#f-reason", w).value.trim();
       await retry(() => S.db.doc("requests/" + id).update({status:"odrzucony", reason, updatedAt:now()}));
-      logEv("req", `Odrzucono wniosek: ${[r.name, r.unit].filter(Boolean).join(", ")}`, {req:id, unit:r.unit || "", d:[r.what || "", reason ? `powód: ${reason}` : ""].filter(Boolean).join(" · ")});
+      logEv("req", `Odrzucono wniosek: ${[reqWho(r), r.unit].filter(Boolean).join(", ")}`, {req:id, unit:r.unit || "", d:[r.what || "", reason ? `powód: ${reason}` : ""].filter(Boolean).join(" · ")});
       const cur = S.requests.find(x => x.id === id); if (cur){ cur.status = "odrzucony"; cur.reason = reason; }
       setTimeout(() => reqReply(id, "Odpowiedź: odrzucenie"), 0); return true;
     });
@@ -2184,7 +2238,7 @@ function reqReject(id){
 }
 function reqDel(id){
   const r = S.requests.find(x => x.id === id); if (!r) return;
-  openSheet("Usunąć wniosek?", `<div class="f"><p class="lead">Wniosek „${esc(r.name || "")}” zniknie z listy. Jeśli ten sam plik z Forms wczytasz ponownie, wniosek wróci.</p><div class="form-actions"><button type="button" class="btn" data-act="close-sheet">Anuluj</button><button type="button" class="btn btn-danger-solid" data-act="req-del-do" data-id="${id}">Usuń</button></div></div>`, null, {noFocus:true});
+  openSheet("Usunąć wniosek?", `<div class="f"><p class="lead">Wniosek „${esc(reqWho(r))}” zniknie z listy${r.source === "app" ? " i z „Moich wniosków” drużynowego. Zaplanowane wydanie i wypożyczenia z tego wniosku zostają." : ". Jeśli ten sam plik z Forms wczytasz ponownie, wniosek wróci."}</p><div class="form-actions"><button type="button" class="btn" data-act="close-sheet">Anuluj</button><button type="button" class="btn btn-danger-solid" data-act="req-del-do" data-id="${id}">Usuń</button></div></div>`, null, {noFocus:true});
 }
 function reqHelp(){
   const qs = [["Jednostka", "Wybór; wklej listę jednostek przyciskiem poniżej"], ["Imię i nazwisko osoby odpowiedzialnej", "Tekst"], ["E-mail", "Tekst, ograniczenie: adres e-mail"], ["Telefon", "Tekst"], ["Co chcesz wypożyczyć i ile sztuk?", "Tekst, długa odpowiedź"], ["Data odbioru", "Data"], ["Data zwrotu", "Data"], ["Cel", "Tekst, np. biwak, zbiórka"], ["Uwagi", "Tekst, długa odpowiedź, nieobowiązkowe"]];
@@ -2380,7 +2434,7 @@ function planMore(id){
     {act:"plan-edit", id, label:"Zmień", icon:IC.edit},
     p.email ? {act:"plan-mail", id, label:"Potwierdź mailem", icon:IC.mail} : null,
     S.downloads ? {act:"pdf-plan", id, label:"Lista wydania (PDF)", icon:IC.download} : null,
-    {act:"plan-del", id, label:"Usuń zaplanowane", danger:true}
+    {act:"plan-del", id, label:p.partial ? "Odrzuć resztę" : "Usuń zaplanowane", danger:true}
   ]);
 }
 
@@ -2395,7 +2449,7 @@ function loanShow(id){
   openSheet(L.open ? "Wypożyczenie" : "Wypożyczenie zwrócone", `<div class="f">
     <div>${i && S.items.has(i.id) ? `<a class="sheet-lead lnk" href="#${i.id}">${esc(i.name)}</a>` : `<p class="sheet-lead">${esc(loanName(L))}</p>`}<p class="meta">${lq(L) > 1 ? `${lq(L)} szt. · ` : ""}${L.open ? (late ? `<span class="t-late">po terminie</span>` : "nadal wypożyczone") : `oddane ${esc(fmtDT(L.back))}`}</p></div>
     <dl class="facts">
-      ${row("Jednostka", esc(unitTxt(L)))}${row("Osoba", who(L))}${row("E-mail", esc(L.email || ""))}${row("Cel", esc(L.purpose || ""))}
+      ${row("Jednostka", esc(unitTxt(L)))}${reqBy(L) ? row("Wnioskujący", esc(reqBy(L))) : ""}${row("Osoba odpowiedzialna", who(L))}${row("E-mail", esc(L.email || ""))}${row("Cel", esc(L.purpose || ""))}
       ${row("Wydano", `${esc(fmtDT(L.out))}${L.outBy ? ` · ${uidSpan(L.outBy, "ktoś")}` : ""}`)}
       ${row("Skąd", esc(placeTxt(L.fromRoomId, L.fromBoxId)))}
       ${row("Używane do", esc(L.useTo ? fmtYMD(L.useTo) : ""))}${row("Zwrot do", esc(L.due ? fmtYMD(L.due) : "bez terminu"))}
@@ -2492,6 +2546,9 @@ async function loanCancelDo(id, btn){
   const L = findLoan(id);
   try {
     await retry(() => S.db.doc("loans/" + id).delete());
+    const rq = L && reqOf(L);
+    if (rq && !S.loans.some(x => x.id !== id && (x.reqId === rq.id || (rq.planId && x.planId === rq.planId))) && !S.plans.some(p => p.requestId === rq.id))
+      await retry(() => S.db.doc("requests/" + rq.id).update({status:"nowy", planId:null, issuedAt:null, issuedBy:null, issuedList:null, plannedBy:null, plannedList:null, plannedPickup:null, plannedDue:null, plannedItems:null, updatedAt:now()}));
     if (L) logEv("cancel", `Anulowano wydanie: ${loanName(L)}${lq(L) > 1 ? ` ×${lq(L)}` : ""}`, {item:L.itemId, loan:L.id, unit:unitTxt(L), d:[[L.to, unitTxt(L)].filter(Boolean).join(", "), `wydane ${fmtDT(L.out)}`, L.purpose ? `cel: ${L.purpose}` : "", datesTxt(L)].filter(Boolean).join(" · ")});
     closeSheet(); toast("Anulowano wydanie.");
   }
@@ -3125,7 +3182,7 @@ async function boot(){
 }
 boot();
 </script>
-<script src="./prod.js?v=20261124-kafelki3"></script>
+<script src="./prod.js?v=20261129-wnioski2"></script>
 <script>if ("serviceWorker" in navigator) addEventListener("load", function(){ navigator.serviceWorker.register("./sw.js").catch(function(e){ console.warn("sw", e); }); });</script>
 
 </body></html>
