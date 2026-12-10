@@ -120,14 +120,20 @@
   /* ---------- katalog dla drużynowych (prowadzi go biuro/admin automatycznie) ---------- */
   function stable(v){ if (Array.isArray(v)) return "[" + v.map(stable).join(",") + "]"; if (v && typeof v === "object") return "{" + Object.keys(v).sort().map(function(k){ return JSON.stringify(k) + ":" + stable(v[k]); }).join(",") + "}"; return JSON.stringify(v); }
   function catalogNow(){
-    var out = {};
+    var out = {}, zp = new Map();
+    // 10.12 (pomysł Kamila): terminy zaplanowanych wydań [od odbioru, do zwrotu, sztuk], bez nazwisk; widzi je każdy
+    (S.plans || []).forEach(function(p){ (Array.isArray(p.items) ? p.items : []).forEach(function(x){
+      if (!x.itemId) return; var f = p.pickup || p.useFrom || ""; if (!f) return;
+      if (!zp.has(x.itemId)) zp.set(x.itemId, []); zp.get(x.itemId).push([f, p.due || p.useTo || f, +x.qty || 1]);
+    }); });
     S.items.forEach(function(i){
       var e = {n:i.name, q:qtyOf(i), a:avail(i)}; if (i.photo) e.p = i.photo; var c = arr(i.codes); if (c.length) e.c = c;
       // gdzie leży: nazwa i kolejność pomieszczenia oraz pudło (drużynowy nie ma dostępu do samych pomieszczeń)
       var bx = i.boxId ? S.boxes.get(i.boxId) : null, rm = S.rooms.get(i.roomId || (bx && bx.roomId));
       if (rm){ e.r = rm.name; if (typeof rm.order === "number") e.ro = rm.order; }
-      if (bx && bx.name) e.b = bx.name;
+      if (bx && bx.name){ e.b = bx.name; if (bx.type && bx.type !== "pudlo" && typeof boxKindL === "function") e.bt = boxKindL(bx); }
       if (i.cat) e.k = i.cat;
+      var z = zp.get(i.id); if (z) e.z = z.sort(function(a, b){ return a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]); });
       // 10.12: odłożone tymczasowo gdzie indziej (np. w Komendzie) — drużynowy wie, skąd naprawdę odebrać
       var mv = (S.issues || []).filter(function(x){ return x.itemId === i.id && x.open && x.kind === "move"; });
       if (mv.length) e.t = mv.map(function(x){ return placeTxt(x.roomId, x.boxId); }).filter(Boolean).join(", ");
@@ -139,7 +145,7 @@
   // 29.11: zapis krótko po pierwszej zmianie (nie dopiero, gdy ustaną), żeby drużynowi widzieli stan, nawet gdy biuro od razu zamknie aplikację
   function scheduleCatalogSync(){ if (!isStaff() || catT) return; catT = setTimeout(function(){ catT = 0; syncCatalog(); }, 500); }
   async function syncCatalog(){
-    if (!isStaff() || catBusy || !S.db || !S.got.items || !S.got.rooms || !S.got.boxes || !S.got.active || !S.got.issues || !S.got.catalog) return;
+    if (!isStaff() || catBusy || !S.db || !S.got.items || !S.got.rooms || !S.got.boxes || !S.got.active || !S.got.issues || !S.got.plans || !S.got.catalog) return;
     var next = catalogNow(); if (stable(next) === stable(S.cat || {})) return;
     catBusy = true;
     try { await S.db.doc("public/catalog").set({items:next, at:now()}); } catch (e){ console.warn("katalog", e); }
@@ -265,7 +271,18 @@
   var NOROOM = "Bez pomieszczenia", NOCAT_D = "Bez kategorii";
   function roomOf(e){ return e.r || NOROOM; }
   function catOf(e){ return e.k || NOCAT_D; }
-  function locTxt(e, withRoom){ return [withRoom ? e.r : "", e.b ? "pudło: " + e.b : ""].filter(Boolean).join(" · "); }
+  // 10.12: pudło może być też szafą, półką…; „szafa: Szafa 1” byłoby powtórzeniem, więc wtedy sama nazwa
+  function boxTxt(e){ if (!e.b) return ""; var w = e.bt || "pudło"; return norm(e.b).indexOf(norm(w)) === 0 ? e.b : w + ": " + e.b; }
+  function locTxt(e, withRoom){ return [withRoom ? e.r : "", boxTxt(e)].filter(Boolean).join(" · "); }
+  // zaplanowane wypożyczenia (od odbioru do zwrotu), które jeszcze się nie skończyły
+  function resvOf(e){ var td = todayYMD(); return ((e && e.z) || []).filter(function(r){ return (r[1] || r[0] || "") >= td; }); }
+  function resvRange(r){ return r[1] && r[1] !== r[0] ? fmtYMD(r[0]) + " – " + fmtYMD(r[1]) : fmtYMD(r[0]); }
+  function resvBox(lines){
+    if (!lines.length) return "";
+    return '<div class="resv"><div class="resv-top">' + IC.cal + (lines.length === 1 ? "Zaplanowane wypożyczenie" : "Zaplanowane wypożyczenia (" + lines.length + ")") + '</div>'
+      + lines.map(function(l){ return '<div class="resv-l"><div class="resv-d">' + esc(l.d) + '</div>' + (l.q ? '<span class="resv-q">' + esc(l.q) + '</span>' : "") + '</div>'; }).join("")
+      + '<p class="hint">Termin liczy się od odbioru do zwrotu.</p></div>';
+  }
   function inCart(id){ return S.dcart.find(function(x){ return x.itemId === id; }); }
 
   // Rzeczy numerowane („Namiot NS 4-osobowy nr 1”, „nr 2”, „nr 3”) to dla drużynowego jedna pozycja: „dostępne 2 z 3”.
@@ -338,7 +355,7 @@
   }
 
   function dRow(e, scope){
-    var c = inCart(e.id), loc = (scope.t === "room" ? (e.b ? "pudło: " + e.b : "") : locTxt(e, true)) + (e.t ? " · teraz tymczasowo: " + e.t : "");
+    var c = inCart(e.id), loc = (scope.t === "room" ? boxTxt(e) : locTxt(e, true)) + (e.t ? " · teraz tymczasowo: " + e.t : "");
     var btn = '<button type="button" class="cart-btn' + (c ? " on" : "") + '" data-act="d-add" data-id="' + e.id + '" aria-label="' + (c ? "We wniosku, zmień" : "Dodaj do wniosku") + ': ' + esc(e.n) + '">' + (c ? (e.q > 1 ? '<span class="cq">×' + c.qty + '</span>' : IC.check) : IC.plus) + '</button>';
     return '<div class="row-wrap' + (e.a > 0 ? "" : " dk-na") + '"><button type="button" class="row" data-act="d-item" data-id="' + e.id + '">' + dThumb(e) + '<div class="row-main"><div class="row-title">' + esc(e.n) + '</div><div class="row-sub"><span class="chip ' + (e.a > 0 ? "ok" : "mute") + '">' + availTxt(e) + '</span>' + (loc ? ' <span class="d-loc">' + esc(loc) + '</span>' : "") + '</div></div></button>' + btn + '</div>';
   }
@@ -423,10 +440,12 @@
     if (!M.length) return;
     if (M.length === 1) return dItem(M[0].id);
     var base = fams[M[0].id].base, free = M.filter(function(e){ return e.a > 0; }), had = M.filter(function(e){ return inCart(e.id); }), p = M.find(function(e){ return e.p; });
-    var mem = M.map(function(e){ return '<li><span class="dk-mn">nr ' + fams[e.id].num + '</span><span class="chip ' + (e.a > 0 ? "ok" : "mute") + '">' + (e.a > 0 ? "dostępny" : "teraz niedostępny") + '</span><span class="d-loc">' + esc(locTxt(e, true) || "—") + '</span></li>'; }).join("");
+    var mem = M.map(function(e){ var rv = resvOf(e); return '<li><span class="dk-mn">nr ' + fams[e.id].num + '</span><span class="chip ' + (e.a > 0 ? "ok" : "mute") + '">' + (e.a > 0 ? "dostępny" : "teraz niedostępny") + '</span><span class="d-loc">' + esc(locTxt(e, true) || "—") + (rv.length ? ' · <span class="t-res">zarezerw. ' + esc(rv.map(resvRange).join(", ")) + '</span>' : "") + '</span></li>'; }).join("");
     openSheet(base, '<form class="f" novalidate>'
       + (p ? '<img class="d-photo" src="' + esc(INW_BLOB(p.p)) + '" data-blob="' + esc(p.p) + '" alt="">' : "")
       + '<p><span class="chip ' + (free.length ? "ok" : "mute") + '">' + (free.length ? "dostępne " + free.length + " z " + M.length : "teraz niedostępne") + '</span></p>'
+      + (function(){ var g = new Map(); M.forEach(function(e){ resvOf(e).forEach(function(r){ var k = r[0] + "|" + r[1]; if (!g.has(k)) g.set(k, {r:r, n:0}); g.get(k).n += 1; }); });
+          return resvBox(Array.from(g.values()).sort(function(a, b){ return a.r[0].localeCompare(b.r[0]); }).map(function(x){ return {d:resvRange(x.r), q:x.n + " z " + M.length + " szt."}; })); })()
       + (M[0].k ? '<p class="d-where"><b>Kategoria:</b> ' + esc(M[0].k) + '</p>' : "")
       + (!free.length ? '<p class="hint">Teraz wszystkie sztuki są wydane albo w naprawie. Możesz o nie poprosić na późniejszy termin, biuro sprawdzi dostępność.</p>' : "")
       + '<div class="field"><label for="d-qty">Ile sztuk potrzebujesz?</label><input id="d-qty" class="inp qty-in" type="number" inputmode="numeric" min="1" max="' + M.length + '" value="' + (had.length || 1) + '"><p class="hint" id="d-qh"></p></div>'
@@ -440,7 +459,7 @@
       if (rm) rm.addEventListener("click", function(){ drop(); saveDcart(); closeSheet(); render(); toast("Usunięto z wniosku: " + base); });
       f.addEventListener("submit", function(ev){
         ev.preventDefault();
-        var qty = clampInt(qi.value, 1, M.length), rank = function(e){ return (e.a > 0 ? 0 : 2) + (inCart(e.id) ? 0 : 1); };
+        var qty = clampInt(qi.value, 1, M.length), rank = function(e){ return (e.a > 0 ? 0 : 2) + (inCart(e.id) ? 0 : 1) + (resvOf(e).length ? 0.5 : 0); };
         var pick = M.slice().sort(function(x, y){ return rank(x) - rank(y) || fams[x.id].num - fams[y.id].num; }).slice(0, qty);
         drop(); pick.forEach(function(e){ S.dcart.push({itemId:e.id, qty:1}); });
         saveDcart(); closeSheet(); render(); toast(had.length ? "Zapisano: " + base + " ×" + qty : "Dodano do wniosku: " + base + (qty > 1 ? " ×" + qty : ""));
@@ -453,6 +472,7 @@
     openSheet(e.n, '<form class="f" novalidate>'
       + (e.p ? '<img class="d-photo" src="' + esc(INW_BLOB(e.p)) + '" data-blob="' + esc(e.p) + '" alt="">' : "")
       + '<p><span class="chip ' + (e.a > 0 ? "ok" : "mute") + '">' + availTxt(e) + '</span></p>'
+      + resvBox(resvOf(e).map(function(r){ return {d:resvRange(r), q:e.q > 1 ? r[2] + " z " + e.q + " szt." : ""}; }))
       + (e.r || e.b ? '<p class="d-where"><b>Gdzie leży:</b> ' + esc(locTxt(e, true)) + (e.t ? ' <span class="t-plan">(teraz tymczasowo: ' + esc(e.t) + ')</span>' : "") + '</p>' : "")
       + (e.k ? '<p class="d-where"><b>Kategoria:</b> ' + esc(e.k) + '</p>' : "")
       + (e.a <= 0 ? '<p class="hint">Teraz wszystko jest wydane albo w naprawie. Możesz o to poprosić na późniejszy termin, biuro sprawdzi dostępność.</p>' : "")
@@ -483,7 +503,7 @@
     var d = dDraft(), today = todayYMD(), units = unitsList();
     var unitOpts = '<option value="">— wybierz —</option>' + units.map(function(u){ return '<option' + (d.unit === u ? " selected" : "") + '>' + esc(u) + '</option>'; }).join("") + '<option value="' + esc(PERSONAL) + '"' + (d.unit === PERSONAL ? " selected" : "") + '>' + esc(PERSONAL) + '</option>';
     openSheet("Wniosek o sprzęt", '<form class="f" novalidate>'
-      + '<ul class="req-items">' + list.map(function(c){ var e = S.cat[c.itemId]; return '<li><span>' + esc(e.n) + (c.qty > 1 ? ' <span class="qty">×' + c.qty + '</span>' : "") + '</span><span class="' + (e.a >= c.qty ? "t-ok" : "t-late") + '">' + (e.a >= c.qty ? "dostępne teraz" : e.a > 0 ? "teraz wolne " + e.a : "teraz niedostępne") + '</span></li>'; }).join("") + '</ul>'
+      + '<ul class="req-items">' + list.map(function(c){ var e = S.cat[c.itemId]; return '<li><span>' + esc(e.n) + (c.qty > 1 ? ' <span class="qty">×' + c.qty + '</span>' : "") + '<small class="rq-res" data-id="' + esc(c.itemId) + '" hidden></small></span><span class="' + (e.a >= c.qty ? "t-ok" : "t-late") + '">' + (e.a >= c.qty ? "dostępne teraz" : e.a > 0 ? "teraz wolne " + e.a : "teraz niedostępne") + '</span></li>'; }).join("") + '</ul>'
       + '<div class="field"><label for="dq-unit">Jednostka</label><select id="dq-unit">' + unitOpts + '</select></div>'
       + '<div class="grid2"><div class="field"><label for="dq-resp">Osoba odpowiedzialna</label><input id="dq-resp" maxlength="60" autocomplete="name" value="' + esc(d.resp || ACC().name || "") + '"></div><div class="field"><label for="dq-phone">Telefon <span class="opt">(opcjonalnie)</span></label><input id="dq-phone" type="tel" inputmode="tel" maxlength="20" value="' + esc(d.phone || "") + '"></div></div>'
       // 29.11: drużynowy podaje tylko dni, w które sprzęt jest potrzebny; odbiór i zwrot ustala biuro przy przyjmowaniu wniosku
@@ -492,6 +512,12 @@
       + '<div class="field"><label for="dq-note">Uwagi <span class="opt">(opcjonalnie, np. kto odbierze sprzęt)</span></label><textarea id="dq-note" rows="2" maxlength="500">' + esc(d.note || "") + '</textarea></div>'
       + '<div class="form-actions"><button type="button" class="btn" data-act="d-cart">Zmień rzeczy</button><span class="spacer"></span><button type="submit" class="btn btn-primary">Wyślij wniosek</button></div></form>', function(w){
       var f = $("form", w), from = $("#dq-from", w), to = $("#dq-to", w);
+      // 10.12: gdy wybrany termin zachodzi na czyjąś rezerwację, widać to od razu przy rzeczy
+      var upRes = function(){ var fv = from.value, tv = to.value && to.value >= fv ? to.value : fv;
+        $$(".rq-res", w).forEach(function(el){ var e = S.cat[el.dataset.id], hit = fv && e ? resvOf(e).filter(function(r){ return r[0] <= tv && (r[1] || r[0]) >= fv; }) : [];
+          el.hidden = !hit.length; if (!hit.length) return; var n = hit.reduce(function(s, r){ return s + r[2]; }, 0);
+          el.textContent = "W tym terminie zarezerwowane" + (e.q > 1 ? " " + n + " z " + e.q + " szt." : "") + " (" + hit.map(resvRange).join(", ") + "). Biuro sprawdzi, co da się wydać."; }); };
+      from.addEventListener("change", upRes); to.addEventListener("change", upRes); upRes();
       var save = function(){ try { localStorage.setItem("inwh-dreq", JSON.stringify({unit:$("#dq-unit", w).value, resp:$("#dq-resp", w).value, phone:$("#dq-phone", w).value, from:from.value, to:to.value, purpose:$("#dq-purpose", w).value, note:$("#dq-note", w).value})); } catch (_){} };
       f.addEventListener("input", save); f.addEventListener("change", function(){ if (from.value) to.min = from.value; save(); });
       onSubmit(w, async function(){
@@ -515,6 +541,15 @@
   }
   /* 29.11 (zgłoszenie Kuby): drużynowy widzi to, co biuro naprawdę zaplanowało albo wydało, a nie swoją pierwotną prośbę.
      Czego biuro nie wyda, jest przekreślone. Listy zapisuje biuro: plannedList przy planowaniu, issuedList przy wydaniu. */
+  // miejsca odbioru: pomieszczenie (albo miejsce tymczasowe, np. Komenda), w kolejności pomieszczeń
+  function pickGroups(list){
+    var m = new Map();
+    (list || []).forEach(function(x){
+      var e = S.cat[x.itemId], k = e ? (e.t || e.r || "") : "", o = !e ? 1e7 : e.t ? -1 : (typeof e.ro === "number" ? e.ro : 999);
+      if (!m.has(k)) m.set(k, {k:k, o:k ? o : 1e7, tmp:!!(e && e.t), xs:[]}); m.get(k).xs.push(x);
+    });
+    return Array.from(m.values()).sort(function(a, b){ return a.o - b.o || a.k.localeCompare(b.k, "pl"); });
+  }
   function myReqItems(r){
     var st = r.status || "nowy", req = Array.isArray(r.items) ? r.items : [];
     var base = null, mode = "", rest = [];
@@ -522,12 +557,17 @@
     if (outSt && Array.isArray(r.issuedList)){ base = r.issuedList; mode = "out"; rest = Array.isArray(r.plannedList) ? r.plannedList : []; }
     else if (st === "zaplanowany" && Array.isArray(r.plannedList)){ base = r.plannedList; mode = "plan"; }
     var same = function(a, b){ return a.itemId && b.itemId ? a.itemId === b.itemId : norm(a.itemName || "") === norm(b.itemName || ""); };
-    // 10.12 (uwaga Kuby): przy rzeczach do odbioru widać, skąd je odebrać
-    var pick = function(x){ var e = S.cat[x.itemId]; if (!e) return ""; var s = locTxt(e, true); if (e.t) s = (s ? s + " · " : "") + "teraz tymczasowo: " + e.t; return s; };
-    var li = function(x, tag, cls, note, where){ var q = +x.qty || 1; return '<li' + (cls ? ' class="' + cls + '"' : "") + '><span>' + esc(x.itemName || "?") + (q > 1 ? ' <span class="qty">×' + q + '</span>' : "") + (where ? '<small class="rq-loc">Odbiór z: ' + esc(where) + '</small>' : "") + (note ? '<small class="rq-note">Uwagi przy zwrocie: ' + esc(note) + '</small>' : "") + '</span>' + (tag ? '<span class="' + (cls === "rq-drop" ? "t-late" : cls === "rq-plan" ? "t-plan" : "muted") + '">' + tag + '</span>' : "") + '</li>'; };
+    // 10.12 (uwaga Kuby): przy rzeczach do odbioru widać, skąd je odebrać; z kilku miejsc: lista pogrupowana według miejsca
+    var li = function(x, tag, cls, note, where){ var q = +x.qty || 1; return '<li' + (cls ? ' class="' + cls + '"' : "") + '><span>' + esc(x.itemName || "?") + (q > 1 ? ' <span class="qty">×' + q + '</span>' : "") + (where ? '<small class="rq-loc">' + esc(where) + '</small>' : "") + (note ? '<small class="rq-note">Uwagi przy zwrocie: ' + esc(note) + '</small>' : "") + '</span>' + (tag ? '<span class="' + (cls === "rq-drop" ? "t-late" : cls === "rq-plan" ? "t-plan" : "muted") + '">' + tag + '</span>' : "") + '</li>'; };
+    var grouped = function(list, mk){
+      return pickGroups(list).map(function(g){
+        return '<li class="rq-grp">' + (g.k ? "Odbiór z: <b>" + esc(g.k) + "</b>" + (g.tmp ? " (tymczasowo)" : "") : "Miejsce odbioru: zapytaj w biurze") + '</li>'
+          + g.xs.map(function(x){ var e = S.cat[x.itemId]; return mk(x, e && !e.t ? boxTxt(e) : ""); }).join("");
+      }).join("");
+    };
     if (!base) return '<ul class="req-items">' + req.map(function(x){ return li(x); }).join("") + '</ul>';
     var got = function(y){ return base.concat(rest).filter(function(x){ return same(x, y); }).reduce(function(s, x){ return s + (+x.qty || 1); }, 0); };
-    var rows = base.map(function(x){
+    var rowOf = function(x, where){
       var asked = req.find(function(y){ return same(x, y); }), q = +x.qty || 1, aq = asked ? (+asked.qty || 1) : 0;
       var tag = !asked && req.length ? "dodane przez biuro" : aq > got(asked) ? "prośba: ×" + aq : "";
       if (mode === "out"){
@@ -537,12 +577,13 @@
         else if (st === "czesciowo" && ret > 0) extraTag = "oddane " + ret + " z " + q;
         if (extraTag) tag = (tag ? tag + " · " : "") + extraTag;
       }
-      return li(x, tag, "", mode === "out" ? x.note : "", mode === "plan" ? pick(x) : "");
-    });
+      return li(x, tag, "", mode === "out" ? x.note : "", where || "");
+    };
+    var html = mode === "plan" ? grouped(base, rowOf) : base.map(function(x){ return rowOf(x, ""); }).join("");
     // reszta po częściowym wydaniu: czeka na odbiór
-    rest.forEach(function(x){ rows.push(li(x, "do odbioru" + (r.plannedPickup ? " " + fmtYMD(r.plannedPickup) : ""), "rq-plan", "", pick(x))); });
-    req.forEach(function(y){ if (!base.concat(rest).some(function(x){ return same(x, y); })) rows.push(li(y, mode === "out" ? "nie wydano" : "biuro nie wyda", "rq-drop")); });
-    return '<ul class="req-items">' + rows.join("") + '</ul>';
+    if (rest.length) html += grouped(rest, function(x, where){ return li(x, "do odbioru" + (r.plannedPickup ? " " + fmtYMD(r.plannedPickup) : ""), "rq-plan", "", where); });
+    req.forEach(function(y){ if (!base.concat(rest).some(function(x){ return same(x, y); })) html += li(y, mode === "out" ? "nie wydano" : "biuro nie wyda", "rq-drop"); });
+    return '<ul class="req-items">' + html + '</ul>';
   }
   function viewMyRequests(){
     var rs = S.myreq.slice().sort(function(a, b){ return String(b.at || "").localeCompare(String(a.at || "")); });
@@ -556,6 +597,9 @@
       var partOut = Array.isArray(r.issuedList) && r.issuedList.length && Array.isArray(r.plannedList) && r.plannedList.length;
       if (r.status === "zaplanowany" && partOut) info.push("Część sprzętu już wydano i wróciła. Reszta do odbioru " + fmtYMD(r.plannedPickup) + ".");
       else if (r.status === "zaplanowany") info.push("Przyjęty" + by(r.plannedBy) + ". Odbiór: " + fmtYMD(r.plannedPickup || r.from) + ((r.plannedDue || (!r.useDates && r.to)) ? ", zwrot do " + fmtYMD(r.plannedDue || r.to) : "") + ".");
+      // 10.12: rzeczy z kilku miejsc: zapowiedź nad listą pogrupowaną według miejsca
+      var pg = pickGroups(Array.isArray(r.plannedList) ? r.plannedList : []).filter(function(g){ return g.k; });
+      if (pg.length > 1 && (r.status === "zaplanowany" || partOut)) info.push("Rzeczy są w " + pg.length + " miejscach: " + pg.map(function(g){ return g.k; }).join(", ") + ".");
       var late = (r.status === "wydany" || r.status === "czesciowo") && r.returnDue && r.returnDue < todayYMD();
       var dueTxt = r.returnDue ? (late ? " Termin zwrotu minął " + fmtYMD(r.returnDue) + ", oddajcie sprzęt jak najszybciej." : " Zwrot do " + fmtYMD(r.returnDue) + ".") : "";
       var lostAny = (r.issuedList || []).some(function(x){ return +x.lost > 0; });

@@ -122,6 +122,21 @@ body.role-druzynowy .row-wrap .d-loc{margin:0;min-width:0;overflow:hidden;text-o
 .req-items li.rq-drop{background:transparent;border-style:dashed}
 .req-items .rq-note{display:block;margin-top:3px;font-size:13px;color:var(--warn);white-space:normal}
 .req-items .rq-loc{display:block;margin-top:3px;font-size:13px;color:var(--ink-2);white-space:normal}
+.req-items li.rq-grp{display:block;padding:12px 2px 0;border:0;border-radius:0;background:none;font:700 12px/1.2 var(--f-display);font-stretch:114%;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.req-items li.rq-grp b{color:var(--ink);font-weight:700}
+.req-items li.rq-grp:first-child{padding-top:4px}
+.req-items .rq-res{display:block;margin-top:3px;font-size:13px;color:var(--plan);white-space:normal}
+/* 10.12: zaplanowane wypożyczenia (rezerwacje) na karcie przedmiotu */
+.resv{background:var(--plan-bg);border-radius:var(--r);padding:12px 14px;display:grid;gap:8px;margin:0 0 4px}
+.resv-top{display:flex;align-items:center;gap:8px;font:700 13px/1.2 var(--f-display);font-stretch:114%;letter-spacing:.07em;text-transform:uppercase;color:var(--plan)}
+.resv-top svg{width:18px;height:18px}
+.resv-l{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px;padding-top:8px;border-top:1px solid var(--line);text-decoration:none;color:inherit}
+.resv-top+.resv-l{border-top:0;padding-top:0}
+.resv-d{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.resv-l .meta{margin:2px 0 0}
+.resv-q{font-weight:700;color:var(--plan);white-space:nowrap}
+.resv .hint{margin:0;color:var(--ink-2)}
+.t-res{color:var(--plan)}
 .req-items li.rq-drop > span:first-child{text-decoration:line-through;color:var(--ink-3)}
 .d-where{margin:0;font-size:15px;color:var(--ink-2)}
 </style>
@@ -166,6 +181,7 @@ window.INW_BLOB = window.INW_BLOB || function(){ return ""; };
   --lent:#2456A6; --lent-bg:#E2EAF8;
   --late:#AE2A20; --late-bg:#F9E4E1;
   --warn:#8A5300; --warn-bg:#FBEFD3;
+  --plan:#6B3FA0; --plan-bg:#F1E9FB;
   --qr-bg:#FFFFFF; --qr-fg:#0B0F14;
   --scrim:rgba(10,16,22,.5);
   --shadow:0 1px 2px rgba(19,28,37,.06),0 6px 20px rgba(19,28,37,.08);
@@ -180,7 +196,7 @@ window.INW_BLOB = window.INW_BLOB || function(){ return ""; };
     --bg:#0E141A; --surface:#17202A; --surface-2:#1D2833; --ink:#E6EBEF; --ink-2:#A7B4C0; --ink-3:#83919E; --line:#2A3743;
     --accent:#F3C11A; --accent-edge:#F3C11A; --on-accent:#131C25; --focus:#F3C11A;
     --ok:#62C893; --ok-bg:#132C1F; --lent:#8EB3F3; --lent-bg:#172745; --late:#F08A80; --late-bg:#3A1916;
-    --warn:#F2B65A; --warn-bg:#33250F;
+    --warn:#F2B65A; --warn-bg:#33250F; --plan:#C9A8F5; --plan-bg:#2A2040;
     --qr-bg:#FFFFFF; --qr-fg:#0B0F14; --scrim:rgba(0,0,0,.6);
     --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
     --toast-bg:#E6EBEF; --toast-fg:#131C25;
@@ -191,7 +207,7 @@ window.INW_BLOB = window.INW_BLOB || function(){ return ""; };
   --bg:#0E141A; --surface:#17202A; --surface-2:#1D2833; --ink:#E6EBEF; --ink-2:#A7B4C0; --ink-3:#83919E; --line:#2A3743;
   --accent:#F3C11A; --accent-edge:#F3C11A; --on-accent:#131C25; --focus:#F3C11A;
   --ok:#62C893; --ok-bg:#132C1F; --lent:#8EB3F3; --lent-bg:#172745; --late:#F08A80; --late-bg:#3A1916;
-  --warn:#F2B65A; --warn-bg:#33250F;
+  --warn:#F2B65A; --warn-bg:#33250F; --plan:#C9A8F5; --plan-bg:#2A2040;
   --qr-bg:#FFFFFF; --qr-fg:#0B0F14; --scrim:rgba(0,0,0,.6);
   --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
   --toast-bg:#E6EBEF; --toast-fg:#131C25;
@@ -798,6 +814,20 @@ const ordOf = r => (r && typeof r.order === "number" && isFinite(r.order)) ? r.o
 function normParts(v){ return (Array.isArray(v) ? v : []).map(p => typeof p === "string" ? (p.trim() ? {name:p.trim(), qty:1} : null) : (p && typeof p.name === "string" && p.name.trim()) ? {name:p.name.trim(), qty:Math.max(1, Math.round(+p.qty) || 1)} : null).filter(Boolean); }
 const partTxt = p => p.qty > 1 ? `${p.name} ×${p.qty}` : p.name;
 const partsTxt = v => normParts(v).map(partTxt).join(", ");
+/* 10.12: „pudło” może być też szafą, półką, regałem… [klucz, w formularzu, nazwa, biernik, liczba: 1 / 2-4 / 5+] */
+const BOX_T = [["pudlo", "Pudło / karton", "Pudło", "pudło", ["pudło", "pudła", "pudeł"]], ["skrzynia", "Skrzynia", "Skrzynia", "skrzynię", ["skrzynia", "skrzynie", "skrzyń"]], ["szafa", "Szafa / szafka", "Szafa", "szafę", ["szafa", "szafy", "szaf"]], ["regal", "Regał", "Regał", "regał", ["regał", "regały", "regałów"]], ["polka", "Półka", "Półka", "półkę", ["półka", "półki", "półek"]], ["szuflada", "Szuflada", "Szuflada", "szufladę", ["szuflada", "szuflady", "szuflad"]], ["inne", "Inne (worek, torba…)", "Schowek", "schowek", ["schowek", "schowki", "schowków"]]];
+const boxT = b => BOX_T.find(t => t[0] === (b && b.type)) || BOX_T[0];
+const boxKind = b => boxT(b)[2];
+const boxKindL = b => boxT(b)[2].toLowerCase();
+const boxKindAcc = b => boxT(b)[3];
+// rodzaj odgadnięty z nazwy (import z Excela): „Szafa 2” → szafa
+function boxTypeGuess(name){ const n = String(name || "").trim().toLowerCase(); const m = [["szaf", "szafa"], ["regał", "regal"], ["regal", "regal"], ["półk", "polka"], ["polk", "polka"], ["skrzyn", "skrzynia"], ["szuflad", "szuflada"], ["wor", "inne"], ["torb", "inne"]].find(([k]) => n.startsWith(k)); return m ? m[1] : "pudlo"; }
+function boxCounts(list){
+  if (!list.length) return `<span><b>0</b> pudeł</span>`;
+  const m = new Map(); list.forEach(b => { const t = boxT(b); m.set(t, (m.get(t) || 0) + 1); });
+  return [...m.entries()].sort((a, b) => BOX_T.indexOf(a[0]) - BOX_T.indexOf(b[0])).map(([t, n]) => `<span><b>${n}</b> ${pl(n, ...t[4])}</span>`).join("");
+}
+function boxOptLabel(b){ return b.type && b.type !== "pudlo" ? `${b.name} (${boxKindL(b)})` : b.name; }
 function placeTxt(roomId, boxId){ const r = S.rooms.get(roomId), b = boxId ? S.boxes.get(boxId) : null; return [r && r.name, b && b.name].filter(Boolean).join(" › "); }
 function rangeTxt(a, b){ if (a && b) return a === b ? fmtYMD(a) : `${fmtYMD(a)} – ${fmtYMD(b)}`; if (a) return `od ${fmtYMD(a)}`; if (b) return `do ${fmtYMD(b)}`; return ""; }
 function datesTxt(x){
@@ -985,10 +1015,11 @@ const warnMark = i => issuesOf(i.id).length ? `<span class="warn-mark" title="Br
 
 function roomRow(r){
   const st = roomStats(r.id);
-  return `<a class="row room-row" href="#${r.id}"><span class="thumb ph">${IC.room}</span><div class="row-main"><div class="row-title">${esc(r.name)}</div><div class="counts"><span><b>${st.boxes}</b> ${pl(st.boxes, "pudło", "pudła", "pudeł")}</span><span><b>${st.items}</b> ${pl(st.items, "przedmiot", "przedmioty", "przedmiotów")}</span>${st.lent ? `<span class="${st.late ? "t-late" : "t-lent"}"><b>${st.lent}</b> wypożycz.${st.late ? ", po terminie" : ""}</span>` : ""}${st.issues ? `<span class="t-warn"><b>${st.issues}</b> do naprawy</span>` : ""}</div></div>${IC.chev}</a>`;
+  return `<a class="row room-row" href="#${r.id}"><span class="thumb ph">${IC.room}</span><div class="row-main"><div class="row-title">${esc(r.name)}</div><div class="counts">${boxCounts(boxesIn(r.id))}<span><b>${st.items}</b> ${pl(st.items, "przedmiot", "przedmioty", "przedmiotów")}</span>${st.lent ? `<span class="${st.late ? "t-late" : "t-lent"}"><b>${st.lent}</b> wypożycz.${st.late ? ", po terminie" : ""}</span>` : ""}${st.issues ? `<span class="t-warn"><b>${st.issues}</b> do naprawy</span>` : ""}</div></div>${IC.chev}</a>`;
 }
 function boxRow(b, showRoom){
   const its = itemsInBox(b.id), lent = its.filter(i => loansOf(i.id).length).length, iss = its.filter(i => issuesOf(i.id).length).length, parts = [];
+  parts.push(boxKindL(b));
   if (showRoom){ const r = S.rooms.get(b.roomId); if (r) parts.push(r.name); }
   if (b.place) parts.push(b.place);
   parts.push(`${its.length} ${pl(its.length, "rzecz", "rzeczy", "rzeczy")}`);
@@ -1051,8 +1082,8 @@ function viewHome(){
 }
 function emptyHome(){
   return `<div class="head"><div class="head-text"><div class="eyebrow">Spis rzeczy</div><h1>Pomieszczenia</h1></div></div>
-  <div class="empty"><span class="thumb ph">${IC.room}</span><h2>Spis jest jeszcze pusty</h2><p>Dodaj pierwsze pomieszczenie, np. magazyn, piwnicę albo garaż. W środku dodasz pudła i przedmioty, a każde z nich dostanie własny kod QR do naklejenia.</p>${canFull() ? `<button type="button" class="btn btn-primary" data-act="add-room">${IC.plus}<span>Dodaj pomieszczenie</span></button>` : ""}${window.INW_SEED ? `<button type="button" class="btn" data-act="inw-seed">Wczytaj przykładowe dane (ok. 40 rzeczy)</button>` : ""}</div>
-  <ol class="steps"><li><span><b>Opisz</b> pomieszczenia, pudła i rzeczy.</span></li><li><span><b>Wydrukuj</b> naklejki z kodami w zakładce Etykiety.</span></li><li><span><b>Skanuj</b> telefonem, żeby zajrzeć do pudła bez otwierania albo wypożyczyć rzecz.</span></li></ol>`;
+  <div class="empty"><span class="thumb ph">${IC.room}</span><h2>Spis jest jeszcze pusty</h2><p>Dodaj pierwsze pomieszczenie, np. magazyn, piwnicę albo garaż. W środku dodasz pudła, szafy, półki i przedmioty, a każde z nich dostanie własny kod QR do naklejenia.</p>${canFull() ? `<button type="button" class="btn btn-primary" data-act="add-room">${IC.plus}<span>Dodaj pomieszczenie</span></button>` : ""}${window.INW_SEED ? `<button type="button" class="btn" data-act="inw-seed">Wczytaj przykładowe dane (ok. 40 rzeczy)</button>` : ""}</div>
+  <ol class="steps"><li><span><b>Opisz</b> pomieszczenia, pudła, szafy i rzeczy.</span></li><li><span><b>Wydrukuj</b> naklejki z kodami w zakładce Etykiety.</span></li><li><span><b>Skanuj</b> telefonem, żeby zajrzeć do pudła bez otwierania albo wypożyczyć rzecz.</span></li></ol>`;
 }
 function viewCode(code){
   if (!ready()) return loadingView();
@@ -1069,7 +1100,7 @@ function viewRoom(r){
   <div class="head"><div class="head-text"><div class="eyebrow">Pomieszczenie</div><h1>${esc(r.name)}</h1>${r.note ? `<p class="lead">${esc(r.note)}</p>` : ""}</div>${qrThumb(r.id)}</div>
   ${arr(r.codes).length ? `<dl class="facts">${codesRow(r)}</dl>` : ""}
   ${entActions("room", r.id)}
-  <section class="sec"><div class="sec-head"><h2 class="sec-title">Pudła i pojemniki<span class="n">${boxes.length}</span></h2>${addBtn("add-box", "Pudło", ` data-room="${r.id}"`)}</div>${boxes.length ? `<div class="list">${boxes.map(b => boxRow(b)).join("")}</div>` : `<p class="muted">Brak pudeł. Pudło to wszystko, co ma zawartość: skrzynia, karton, szafka, półka.</p>`}</section>
+  <section class="sec"><div class="sec-head"><h2 class="sec-title">Pudła, szafy, półki<span class="n">${boxes.length}</span></h2>${addBtn("add-box", "Pudło, szafa…", ` data-room="${r.id}"`)}</div>${boxes.length ? `<div class="list">${boxes.map(b => boxRow(b)).join("")}</div>` : `<p class="muted">Nic tu jeszcze nie dodano. Pudło, szafa, półka, regał, skrzynia: wszystko, w czym coś leży, dostaje własną naklejkę.</p>`}</section>
   <section class="sec"><div class="sec-head"><h2 class="sec-title">Luzem<span class="n">${loose.length}</span></h2>${addBtn("add-item", "Przedmiot", ` data-room="${r.id}"`)}</div>${loose.length ? `<div class="list">${loose.map(i => itemRow(i, false)).join("")}</div>` : `<p class="muted">Nic nie leży tu luzem.</p>`}</section>
   ${(() => { const mv = movesOpen().filter(x => x.roomId === r.id); return mv.length ? `<section class="sec"><div class="sec-head"><h2 class="sec-title">Tymczasowo tutaj, do przeniesienia<span class="n">${mv.length}</span></h2></div><div class="issues mvs">${mv.map(x => moveRow(x, true)).join("")}</div></section>` : ""; })()}`;
 }
@@ -1077,10 +1108,10 @@ function viewBox(b){
   const r = S.rooms.get(b.roomId), its = itemsInBox(b.id);
   return `${crumbs(r ? [[r.name, "#" + r.id]] : [])}
   ${b.photo ? `<img class="photo" src="${esc(INW_BLOB(b.photo))}" data-blob="${esc(b.photo)}" alt="Zdjęcie: ${esc(b.name)}">` : ""}
-  <div class="head"><div class="head-text"><div class="eyebrow">Pudło · ${esc(r ? r.name : "bez pomieszczenia")}</div><h1>${esc(b.name)}</h1>${b.place ? `<p class="lead">Gdzie stoi: ${esc(b.place)}</p>` : ""}${b.note ? `<p class="lead">${esc(b.note)}</p>` : ""}</div>${qrThumb(b.id)}</div>
+  <div class="head"><div class="head-text"><div class="eyebrow">${esc(boxKind(b))} · ${esc(r ? r.name : "bez pomieszczenia")}</div><h1>${esc(b.name)}</h1>${b.place ? `<p class="lead">Gdzie stoi: ${esc(b.place)}</p>` : ""}${b.note ? `<p class="lead">${esc(b.note)}</p>` : ""}</div>${qrThumb(b.id)}</div>
   ${arr(b.codes).length ? `<dl class="facts">${codesRow(b)}</dl>` : ""}
   ${entActions("box", b.id)}
-  <section class="sec"><div class="sec-head"><h2 class="sec-title">Zawartość<span class="n">${its.length}</span></h2>${addBtn("add-item", "Przedmiot", ` data-room="${esc(b.roomId)}" data-box="${b.id}"`)}</div>${its.length ? `<div class="list">${its.map(i => itemRow(i, false)).join("")}</div>` : `<p class="muted">Pudło jest puste. Dopisz, co w nim leży, a potem wystarczy zeskanować naklejkę, żeby to sprawdzić.</p>`}</section>`;
+  <section class="sec"><div class="sec-head"><h2 class="sec-title">Zawartość<span class="n">${its.length}</span></h2>${addBtn("add-item", "Przedmiot", ` data-room="${esc(b.roomId)}" data-box="${b.id}"`)}</div>${its.length ? `<div class="list">${its.map(i => itemRow(i, false)).join("")}</div>` : `<p class="muted">Nic tu jeszcze nie ma. Dopisz, co tu leży, a potem wystarczy zeskanować naklejkę, żeby to sprawdzić.</p>`}</section>`;
 }
 function loanMeta(l){
   const miss = partsTxt(l.partsMissing);
@@ -1143,20 +1174,30 @@ function issuesPanel(i){
   const open = issuesOf(i.id); if (!open.length) return "";
   return `<section class="issues" aria-label="Braki i usterki"><div class="issues-top">${IC.alert}<span>Braki i usterki</span><span class="n">${open.length}</span></div>${open.map(x => issueRow(x, false)).join("")}</section>`;
 }
+// 10.12 (pomysł Kamila): zaplanowane wypożyczenia widać od razu na karcie przedmiotu, w osobnym kolorze
+function resvPanel(i){
+  const ps = plansFor(i.id).slice().sort((a, b) => String(a.pickup || "").localeCompare(String(b.pickup || ""))); if (!ps.length) return "";
+  const q = qtyOf(i), td = todayYMD();
+  return `<div class="resv"><div class="resv-top">${IC.cal}${ps.length === 1 ? "Zaplanowane wypożyczenie" : `Zaplanowane wypożyczenia (${ps.length})`}</div>${ps.map(p => {
+    const x = p.items.find(y => y.itemId === i.id) || {}, n = +x.qty || 1, end = p.due || p.useTo || "";
+    const who = [p.to, unitTxt(p), p.purpose ? `cel: ${p.purpose}` : ""].filter(Boolean).join(" · ");
+    return `<a class="resv-l" href="#wypozyczone" data-act="lent-filter" data-f="plans"><div><div class="resv-d">${esc(end && end !== p.pickup ? `${fmtYMD(p.pickup)} – ${fmtYMD(end)}` : fmtYMD(p.pickup))}</div><p class="meta">${esc([end ? "od odbioru do zwrotu" : "odbiór", who].filter(Boolean).join(" · "))}${p.pickup && p.pickup < td ? ` · <span class="t-late">odbiór minął</span>` : ""}</p></div>${q > 1 ? `<span class="resv-q">${n} szt.</span>` : ""}</a>`;
+  }).join("")}</div>`;
+}
 function viewItem(i){
   const r = S.rooms.get(i.roomId), b = i.boxId ? S.boxes.get(i.boxId) : null, cr = [];
   if (r) cr.push([r.name, "#" + r.id]); if (b) cr.push([b.name, "#" + b.id]);
   const hist = S.loans.filter(l => l.itemId === i.id);
   const fixed = S.issues.filter(x => x.itemId === i.id && !x.open && !isMove(x)).slice(0, 10);
-  const parts = normParts(i.parts), q = qtyOf(i), plans = plansFor(i.id);
+  const parts = normParts(i.parts), q = qtyOf(i);
   const where = `${r ? `<a href="#${r.id}">${esc(r.name)}</a>` : "—"}${b ? ` › <a href="#${b.id}">${esc(b.name)}</a>${b.place ? ` <span class="opt">(${esc(b.place)})</span>` : ""}` : (r ? ` <span class="opt">· luzem</span>` : "")}`;
   return `${crumbs(cr)}
   ${i.photo ? `<img class="photo" src="${esc(INW_BLOB(i.photo))}" data-blob="${esc(i.photo)}" alt="Zdjęcie: ${esc(i.name)}">` : ""}
   <div class="head"><div class="head-text"><div class="eyebrow">Przedmiot${q !== 1 ? ` · ${q} szt.` : ""}</div><h1>${esc(i.name)}</h1>${labelChip(i)}</div>${qrThumb(i.id)}</div>
   ${statusPanel(i)}
+  ${resvPanel(i)}
   ${movesPanel(i)}
   ${issuesPanel(i)}
-  ${plans.length ? `<section class="sec"><div class="sec-head"><h2 class="sec-title">Zaplanowane wydania<span class="n">${plans.length}</span></h2></div><div class="list">${plans.map(p => { const x = p.items.find(y => y.itemId === i.id); return `<a class="row" href="#wypozyczone" data-act="lent-filter" data-f="plans"><div class="row-main"><div class="row-title">${esc(p.to || "")}${(+x.qty || 1) > 1 ? ` <span class="qty">×${+x.qty}</span>` : ""}</div><div class="row-sub">${esc([unitTxt(p), `odbiór ${fmtYMD(p.pickup)}`, p.purpose].filter(Boolean).join(" · "))}</div></div><span class="chip lent">zaplanowane</span></a>`; }).join("")}</div></section>` : ""}
   <dl class="facts">
     <div><dt>Gdzie</dt><dd>${where}</dd></div>
     <div><dt>Kategoria</dt><dd>${i.cat ? `<a href="${catHref(i.cat)}">${esc(i.cat)}</a>` : `<a class="opt" href="${catHref("")}">bez kategorii</a>`}</dd></div>
@@ -1175,7 +1216,7 @@ function viewUnknown(code){
   <div class="head"><div class="head-text"><div class="eyebrow">Wolny kod</div><h1 class="code-h">${fmtCode(code)}</h1><p class="lead">Ten kod nie jest jeszcze przypisany do niczego w spisie.${S.canWrite ? " Co oznaczasz tą naklejką?" : ""}</p></div></div>
   ${S.canWrite ? `<div class="assign">
     <button type="button" class="btn btn-big btn-primary" data-act="assign" data-kind="item" data-code="${code}">${IC.item}<span>Nowy przedmiot</span></button>
-    ${canFull() ? `<button type="button" class="btn btn-big" data-act="assign" data-kind="box" data-code="${code}">${IC.box}<span>Nowe pudło lub pojemnik</span></button>
+    ${canFull() ? `<button type="button" class="btn btn-big" data-act="assign" data-kind="box" data-code="${code}">${IC.box}<span>Nowe pudło, szafa lub półka</span></button>
     <button type="button" class="btn btn-big" data-act="assign" data-kind="room" data-code="${code}">${IC.room}<span>Nowe pomieszczenie</span></button>
     <button type="button" class="btn btn-big" data-act="assign-existing" data-code="${code}">${IC.tag}<span>Rzecz, która już jest w spisie</span></button>
     <p class="hint">Ostatnia opcja przydaje się, gdy stara naklejka odpadła i naklejasz nową z zapasu.</p>` : ""}
@@ -1235,7 +1276,7 @@ function viewSearch(q){
   const rooms = [...S.rooms.values()].filter(r => codeHit(r) || hit(r.name, r.note)).sort(byName);
   const total = items.length + boxes.length + rooms.length;
   return `<div class="head"><div class="head-text"><div class="eyebrow">Wyniki wyszukiwania</div><h1>„${esc(q)}”</h1></div></div>
-  ${total ? [rooms.length ? sec("Pomieszczenia", rooms.map(roomRow)) : "", boxes.length ? sec("Pudła", boxes.map(b => boxRow(b, true))) : "", items.length ? sec("Przedmioty", items.slice(0, 150).map(i => itemRow(i, true))) : ""].join("") : `<div class="empty"><h2>Nic nie znalazłem</h2><p>Sprawdź pisownię albo wpisz kod spod naklejki, np. K7F 3QX.</p></div>`}`;
+  ${total ? [rooms.length ? sec("Pomieszczenia", rooms.map(roomRow)) : "", boxes.length ? sec("Pudła, szafy, półki", boxes.map(b => boxRow(b, true))) : "", items.length ? sec("Przedmioty", items.slice(0, 150).map(i => itemRow(i, true))) : ""].join("") : `<div class="empty"><h2>Nic nie znalazłem</h2><p>Sprawdź pisownię albo wpisz kod spod naklejki, np. K7F 3QX.</p></div>`}`;
 }
 
 /* ---------- labels view ---------- */
@@ -1285,7 +1326,7 @@ function viewLabels(){
     <div class="sec-head"><h2 class="sec-title">Co oklejamy</h2></div>
     <div class="lab-filter">
       <select id="lab-room" class="inp" aria-label="Pomieszczenie"><option value="">Wszystkie pomieszczenia</option>${roomsArr().map(r => `<option value="${r.id}"${S.lab.room === r.id ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select>
-      <div class="seg" role="group" aria-label="Rodzaj">${typeToggle("room", "Pomieszczenia")}${typeToggle("box", "Pudła")}${typeToggle("item", "Przedmioty")}<button type="button" data-act="lab-nolabel" aria-pressed="${S.lab.noLabel}">Tylko przedmioty bez naklejki</button></div>
+      <div class="seg" role="group" aria-label="Rodzaj">${typeToggle("room", "Pomieszczenia")}${typeToggle("box", "Pudła i szafy")}${typeToggle("item", "Przedmioty")}<button type="button" data-act="lab-nolabel" aria-pressed="${S.lab.noLabel}">Tylko przedmioty bez naklejki</button></div>
     </div>
     ${vis.length ? `<div class="actions"><button type="button" class="btn btn-sm" data-act="lab-all" id="lab-all">${allVisSel ? "Odznacz widoczne" : "Zaznacz widoczne"} (${vis.length})</button>${S.labSel.size ? `<button type="button" class="btn btn-sm btn-ghost" data-act="lab-none">Wyczyść zaznaczenie</button>` : ""}</div><div class="list">${vis.map(labRow).join("")}</div>` : `<p class="muted">${all.length ? "Nic nie pasuje do filtra." : "Spis jest pusty. Możesz wydrukować same puste kody i opisać je po zeskanowaniu."}</p>`}
   </section>
@@ -1338,7 +1379,7 @@ function drawLabel(ctx, e, x, y, f, k, cut){
     for (const l of wrapText(ctx, "Zeskanuj, aby opisać", P(tw), small ? 2 : 3)){ ctx.fillText(l, P(tx), P(ty)); ty += subSz * 1.25; }
     return;
   }
-  if (!small){ ctx.fillStyle = "#5f6b78"; ctx.font = `600 ${P(eyeSz)}px "IBM Plex Sans", system-ui, sans-serif`; ctx.fillText(KIND[e.kind].toUpperCase(), P(tx), P(ty)); ty += eyeSz * 1.5; }
+  if (!small){ ctx.fillStyle = "#5f6b78"; ctx.font = `600 ${P(eyeSz)}px "IBM Plex Sans", system-ui, sans-serif`; ctx.fillText((e.kind === "box" && S.boxes.get(e.code) ? boxKind(S.boxes.get(e.code)) : KIND[e.kind]).toUpperCase(), P(tx), P(ty)); ty += eyeSz * 1.5; }
   const lh = nameSz * 1.12, sLh = subSz * 1.25;
   ctx.fillStyle = "#0b0f14"; ctx.font = `700 ${P(nameSz)}px "Archivo", "Arial Narrow", system-ui, sans-serif`;
   const nameRoom = Math.max(1, Math.floor((textBottom - ty - (e.sub ? sLh : 0)) / lh));
@@ -1552,7 +1593,7 @@ function formActions(ent, withNext){
 }
 const codeHint = code => `<p class="hint">Kod naklejki: <span class="code">${fmtCode(code)}</span></p>`;
 function roomOpts(sel){ return roomsArr().map(r => `<option value="${r.id}"${r.id === sel ? " selected" : ""}>${esc(r.name)}</option>`).join(""); }
-function boxOpts(rid, sel){ return `<option value="">— luzem w pomieszczeniu —</option>` + boxesIn(rid).map(b => `<option value="${b.id}"${b.id === sel ? " selected" : ""}>${esc(b.name)}</option>`).join(""); }
+function boxOpts(rid, sel){ return `<option value="">— luzem w pomieszczeniu —</option>` + boxesIn(rid).map(b => `<option value="${b.id}"${b.id === sel ? " selected" : ""}>${esc(boxOptLabel(b))}</option>`).join(""); }
 function pickId(code){ return (code && !codeUsed(code)) ? code : newCode(); }
 function roomForm(room, preset = {}){
   const code = room ? null : (preset.code || null);
@@ -1578,32 +1619,37 @@ function boxForm(box, preset = {}){
   if (!S.rooms.size){ toast("Najpierw dodaj pomieszczenie."); return roomForm(null); }
   const code = box ? null : (preset.code || null);
   let rid = box ? box.roomId : (preset.roomId || S.last.roomId || roomsArr()[0].id); if (!S.rooms.has(rid)) rid = roomsArr()[0].id;
-  openSheet(box ? "Edytuj pudło" : "Nowe pudło", `<form class="f" novalidate>${code ? codeHint(code) : ""}
+  const t0 = box ? boxT(box)[0] : (preset.type || "pudlo");
+  openSheet(box ? `Edytuj ${boxKindAcc(box)}` : "Nowe pudło, szafa, półka…", `<form class="f" novalidate>${code ? codeHint(code) : ""}
+    <div class="field"><label for="f-btype">Rodzaj</label><select id="f-btype">${BOX_T.map(t => `<option value="${t[0]}"${t[0] === t0 ? " selected" : ""}>${esc(t[1])}</option>`).join("")}</select></div>
     <div class="field"><label for="f-name">Nazwa</label><input id="f-name" maxlength="80" value="${esc(box && box.name)}" placeholder="np. Skrzynia 3, Karton z lampionami"></div>
     <div class="field"><label for="f-room">Pomieszczenie</label><select id="f-room">${roomOpts(rid)}</select></div>
     <div class="field"><label for="f-place">Gdzie stoi <span class="opt">(opcjonalnie)</span></label><input id="f-place" maxlength="80" value="${esc(box && box.place)}" placeholder="np. regał 2, górna półka"></div>
-    <div class="field"><label for="f-note">Uwagi <span class="opt">(opcjonalnie)</span></label><textarea id="f-note" maxlength="500">${esc(box && box.note)}</textarea></div>
+    <div class="field"><label for="f-note">Opis <span class="opt">(opcjonalnie)</span></label><textarea id="f-note" maxlength="500" placeholder="np. szara metalowa szafa, klucz wisi w biurze; co tu trzymamy">${esc(box && box.note)}</textarea></div>
     ${S.assets ? photoField(box && box.photo) : ""}
     ${formActions(box, false)}</form>`, w => {
     const ph = S.assets ? mountPhoto(w, box && box.photo) : null;
+    const PH = {pudlo:"np. Skrzynia 3, Karton z lampionami", skrzynia:"np. Skrzynia 3, Skrzynia z linami", szafa:"np. Szafa 1, Szafka pod oknem", regal:"np. Regał A, Regał przy drzwiach", polka:"np. Półka 2, Górna półka nad biurkiem", szuflada:"np. Szuflada 1, Szuflada z latarkami", inne:"np. Worek z karimatami, Torba z apteczkami"};
+    const ty = $("#f-btype", w), nm = $("#f-name", w), updPh = () => { nm.placeholder = PH[ty.value] || PH.pudlo; }; ty.addEventListener("change", updPh); updPh();
     onSubmit(w, async () => {
-      const name = $("#f-name", w).value.trim(); if (!name){ fieldErr(w, "#f-name", "Podaj nazwę pudła."); return false; }
+      const name = $("#f-name", w).value.trim(); if (!name){ fieldErr(w, "#f-name", "Podaj nazwę."); return false; }
+      const type = ty.value || "pudlo", tb = {type};
       const roomId = $("#f-room", w).value, place = $("#f-place", w).value.trim(), note = $("#f-note", w).value.trim(), t = now();
       const photo = ph ? await resolvePhoto(ph) : (box ? (box.photo || null) : null);
       if (box){
-        await retry(() => S.db.doc("boxes/" + box.id).update({name, roomId, place, note, photo, updatedAt:t, updatedBy:S.me.id}));
+        await retry(() => S.db.doc("boxes/" + box.id).update({name, type, roomId, place, note, photo, updatedAt:t, updatedBy:S.me.id}));
         dropOldPhoto(ph, photo);
         const inBox = itemsInBox(box.id);
         if (roomId !== box.roomId){ for (const i of inBox) await retry(() => S.db.doc("items/" + i.id).update({roomId, updatedAt:t, updatedBy:S.me.id})); }
         { const rn = x => (S.rooms.get(x) || {}).name || "";
-          const df = diffTxt([["nazwa", box.name, name], ["pomieszczenie", rn(box.roomId), rn(roomId)], ["gdzie stoi", box.place, place], ["uwagi", box.note, note], ["zdjęcie", box.photo ? "jest" : "brak", photo ? (photo === box.photo ? "jest" : "nowe") : "brak"]]);
-          if (df) logEv("place", `${roomId !== box.roomId ? "Przeniesiono" : "Zmieniono"} pudło: ${name}`, {place:box.id, d:df + (roomId !== box.roomId && inBox.length ? ` · razem z zawartością (${inBox.length} ${pl(inBox.length, "rzecz", "rzeczy", "rzeczy")})` : "")}); }
+          const df = diffTxt([["rodzaj", boxKindL(box), boxKindL(tb)], ["nazwa", box.name, name], ["pomieszczenie", rn(box.roomId), rn(roomId)], ["gdzie stoi", box.place, place], ["opis", box.note, note], ["zdjęcie", box.photo ? "jest" : "brak", photo ? (photo === box.photo ? "jest" : "nowe") : "brak"]]);
+          if (df) logEv("place", `${roomId !== box.roomId ? "Przeniesiono" : "Zmieniono"} ${boxKindAcc(tb)}: ${name}`, {place:box.id, d:df + (roomId !== box.roomId && inBox.length ? ` · razem z zawartością (${inBox.length} ${pl(inBox.length, "rzecz", "rzeczy", "rzeczy")})` : "")}); }
         toast("Zapisano.");
       } else {
-        const id = pickId(code), doc = {name, roomId, place, note, photo, codes:[], createdAt:t, createdBy:S.me.id, updatedAt:t, updatedBy:S.me.id};
+        const id = pickId(code), doc = {name, type, roomId, place, note, photo, codes:[], createdAt:t, createdBy:S.me.id, updatedAt:t, updatedBy:S.me.id};
         await retry(() => S.db.doc("boxes/" + id).set(doc));
-        logEv("place", `Dodano pudło: ${name}`, {place:id, d:placeTxt(roomId)});
-        S.boxes.set(id, {id, ...doc}); S.last.roomId = roomId; S.last.boxId = id; toast("Dodano pudło. Teraz dopisz, co w nim jest."); go(id);
+        logEv("place", `Dodano ${boxKindAcc(tb)}: ${name}`, {place:id, d:placeTxt(roomId)});
+        S.boxes.set(id, {id, ...doc}); S.last.roomId = roomId; S.last.boxId = id; toast(`Dodano ${boxKindAcc(tb)}. Teraz dopisz, co tu leży.`); go(id);
       }
       return true;
     });
@@ -1620,7 +1666,7 @@ function itemForm(item, preset = {}){
     <div class="field"><label for="f-cat">Kategoria</label><select id="f-cat">${catOpts(item ? (item.cat || "") : (preset.cat != null ? preset.cat : (S.last.cat || "")))}</select></div>
     <div class="grid2 stack">
       <div class="field"><label for="f-room">Pomieszczenie</label><select id="f-room">${roomOpts(rid0)}</select></div>
-      <div class="field"><label for="f-box">Pudło</label><select id="f-box">${boxOpts(rid0, bid)}</select></div>
+      <div class="field"><label for="f-box">Pudło, szafa, półka</label><select id="f-box">${boxOpts(rid0, bid)}</select></div>
     </div>
     <div class="field"><label for="f-qty">Ile sztuk</label><input id="f-qty" type="number" inputmode="numeric" min="0" max="99999" value="${item ? qtyOf(item) : 1}"><p class="hint">Przy kilku sztukach można wypożyczać część, np. 3 z 10.</p></div>
     <div class="field"><span class="flabel">W zestawie <span class="opt">(opcjonalnie)</span></span><div class="prows" id="f-prows">${(parts.length ? parts : [{name:"", qty:1}]).map(prowHTML).join("")}</div><div><button type="button" class="btn btn-sm" id="f-padd">${IC.plus}<span>Dodaj pozycję</span></button></div><p class="hint">Każda część osobno, z liczbą sztuk, np. śledzie × 20. Przy wydaniu i zwrocie aplikacja poprosi o ich sprawdzenie.</p></div>
@@ -1726,11 +1772,11 @@ function askDelete(id){
   let body, can = true;
   if (kind === "room"){
     const st = roomStats(id);
-    if (st.boxes || st.items){ can = false; body = `W tym pomieszczeniu jest ${st.boxes} ${pl(st.boxes, "pudło", "pudła", "pudeł")} i ${st.items} ${pl(st.items, "przedmiot", "przedmioty", "przedmiotów")}. Przenieś je albo spisz ze stanu, zanim usuniesz pomieszczenie.`; }
+    if (st.boxes || st.items){ can = false; body = `W tym pomieszczeniu jest ${st.boxes} ${pl(st.boxes, "pudło lub szafa", "pudła lub szafy", "pudeł lub szaf")} i ${st.items} ${pl(st.items, "przedmiot", "przedmioty", "przedmiotów")}. Przenieś je albo spisz ze stanu, zanim usuniesz pomieszczenie.`; }
     else body = "Pomieszczenie zniknie ze spisu, a naklejka z jego kodem stanie się wolna.";
   } else {
     const n = itemsInBox(id).length, r = S.rooms.get(e.roomId);
-    body = n ? `${n} ${pl(n, "przedmiot", "przedmioty", "przedmiotów")} z tego pudła trafi luzem do pomieszczenia „${r ? r.name : "—"}”.` : "Pudło jest puste i zniknie ze spisu.";
+    body = n ? `${n} ${pl(n, "przedmiot", "przedmioty", "przedmiotów")} stąd ${pl(n, "trafi", "trafią", "trafi")} luzem do pomieszczenia „${r ? r.name : "—"}”.` : "Nic tu nie leży. Zniknie ze spisu, a naklejka z jego kodem stanie się wolna.";
   }
   openSheet(`Usunąć „${e.name}”?`, `<div class="f"><p class="lead">${esc(body)}</p><div class="form-actions"><button type="button" class="btn" data-act="close-sheet">${can ? "Anuluj" : "Rozumiem"}</button>${can ? `<button type="button" class="btn btn-danger-solid" data-act="do-delete" data-id="${id}">Usuń</button>` : ""}</div></div>`, null, {noFocus:true});
 }
@@ -1745,7 +1791,7 @@ async function doDelete(id, btn){
       for (const x of issuesOf(id)) await retry(() => S.db.doc("issues/" + x.id).update({open:false, resolvedAt:t, resolvedBy:S.me.id, resolution:"deleted"}));
     }
     await retry(() => S.db.doc(COL[kind] + "/" + id).delete());
-    logEv(kind === "item" ? "item" : "place", `Usunięto ${kind === "room" ? "pomieszczenie" : kind === "box" ? "pudło" : "przedmiot"}: ${e.name}`, {d:kind === "box" ? [placeTxt(e.roomId), itemsInBox(id).length ? `zawartość została luzem w pomieszczeniu` : ""].filter(Boolean).join(" · ") : ""});
+    logEv(kind === "item" ? "item" : "place", `Usunięto ${kind === "room" ? "pomieszczenie" : kind === "box" ? boxKindAcc(e) : "przedmiot"}: ${e.name}`, {d:kind === "box" ? [placeTxt(e.roomId), itemsInBox(id).length ? `zawartość została luzem w pomieszczeniu` : ""].filter(Boolean).join(" · ") : ""});
     if (e.photo && S.assets) S.assets.delete(e.photo).catch(() => {});
     S[COL[kind]].delete(id); rebuildAlias();
     closeSheet(); toast("Usunięto.");
@@ -1760,7 +1806,7 @@ function qrSheet(id){
 }
 async function exportCsv(){
   if (!S.downloads) return;
-  const rows = [["Kod", "Inne naklejki", "Nazwa", "Kategoria", "Sztuk", "Dostępne", "Pomieszczenie", "Pudło", "Gdzie stoi pudło", "W zestawie", "Naklejka", "Uwagi", "Kto ma (jednostka, sztuk, od, termin)", "Braki i usterki"]];
+  const rows = [["Kod", "Inne naklejki", "Nazwa", "Kategoria", "Sztuk", "Dostępne", "Pomieszczenie", "Pudło / szafa", "Gdzie stoi", "W zestawie", "Naklejka", "Uwagi", "Kto ma (jednostka, sztuk, od, termin)", "Braki i usterki"]];
   for (const e of labelCandidates().filter(x => x.kind === "item")){
     const i = S.items.get(e.id), r = S.rooms.get(i.roomId), b = i.boxId && S.boxes.get(i.boxId);
     rows.push([fmtCode(i.id), arr(i.codes).map(fmtCode).join(", "), i.name, i.cat || "", qtyOf(i), avail(i), r ? r.name : "", b ? b.name : "", b ? (b.place || "") : "", partsTxt(i.parts), i.label === true ? "tak" : i.label === false ? "nie" : "", i.note || "", loansOf(i.id).map(l => `${l.to}${unitTxt(l) ? ` – ${unitTxt(l)}` : ""} (${lq(l)} szt., od ${fmtDate(l.out)}${l.due ? `, do ${l.due}` : ""})`).join("; "), issuesOf(i.id).map(x => x.text).join("; ")]);
@@ -2063,9 +2109,9 @@ function openReturn(ids){
       ${n > 1 ? `<div class="field"><label for="rt-back-${k}">Ile sztuk wraca</label><input id="rt-back-${k}" data-f="back" type="number" inputmode="numeric" min="0" max="${n}" value="${n}"></div>
       <fieldset class="field fs" data-f="rest-f" hidden><legend class="flabel" data-f="rest-l"></legend><div class="tri">${radio("rest" + k, "out", "nadal są u tej osoby", true)}${radio("rest" + k, "lost", "nie wrócą (zgubione, zniszczone)")}</div></fieldset>` : `<div class="tri" role="group" aria-label="Co z tą rzeczą">${radio("one" + k, "back", "wraca", true)}${multi ? radio("one" + k, "out", "jeszcze nie oddaje") : ""}${radio("one" + k, "lost", "nie wróci (zgubiona, zniszczona)")}</div>`}
       <div class="rrow-body">
-      ${S.rooms.size ? `<div class="grid2 stack"><div class="field"><label for="rt-room-${k}">Odłóż do</label><select id="rt-room-${k}" data-f="room">${roomOpts(r.from.roomId)}</select></div><div class="field"><label for="rt-box-${k}">Pudło</label><select id="rt-box-${k}" data-f="box">${boxOpts(r.from.roomId, r.from.boxId)}</select></div></div>
+      ${S.rooms.size ? `<div class="grid2 stack"><div class="field"><label for="rt-room-${k}">Odłóż do</label><select id="rt-room-${k}" data-f="room">${roomOpts(r.from.roomId)}</select></div><div class="field"><label for="rt-box-${k}">Pudło, szafa…</label><select id="rt-box-${k}" data-f="box">${boxOpts(r.from.roomId, r.from.boxId)}</select></div></div>
       <div data-f="tmp-wrap" hidden><label class="check"><input type="checkbox" data-f="tmp"> tylko tymczasowo, trzeba to potem przenieść</label>
-      <div class="grid2 stack" data-f="tmp-to" hidden><div class="field"><label for="rt-troom-${k}">Docelowo do</label><select id="rt-troom-${k}" data-f="troom">${roomOpts(r.from.roomId)}</select></div><div class="field"><label for="rt-tbox-${k}">Pudło</label><select id="rt-tbox-${k}" data-f="tbox">${boxOpts(r.from.roomId, r.from.boxId)}</select></div></div></div>
+      <div class="grid2 stack" data-f="tmp-to" hidden><div class="field"><label for="rt-troom-${k}">Docelowo do</label><select id="rt-troom-${k}" data-f="troom">${roomOpts(r.from.roomId)}</select></div><div class="field"><label for="rt-tbox-${k}">Pudło, szafa…</label><select id="rt-tbox-${k}" data-f="tbox">${boxOpts(r.from.roomId, r.from.boxId)}</select></div></div></div>
       <p class="hint t-lent" data-f="move-h" hidden></p>` : ""}
       ${i ? `<label class="check"><input type="checkbox" data-f="label"${r.label ? " checked" : ""}> ma naklejkę</label>` : ""}
       ${i ? itemStateHTML(k, i.name) : ""}
@@ -2224,10 +2270,11 @@ function planCard(p){
   const items = Array.isArray(p.items) ? p.items : [], td = todayYMD();
   const past = p.pickup && p.pickup < td, today = p.pickup === td;
   let short = false;
-  const rows = items.map(x => { const i = S.items.get(x.itemId), q = +x.qty || 1, av = i ? avail(i) : 0; if (!i || av < q) short = true; return `<${i ? `a href="#${i.id}"` : "div"} class="row"><div class="row-main"><div class="row-title">${esc(i ? i.name : (x.itemName || "usunięte ze spisu"))}${q > 1 ? ` <span class="qty">×${q}</span>` : ""}</div><div class="row-sub">${i ? esc(`${locText(i)} · teraz dostępne ${av}`) : "nie ma już w spisie"}</div></div>${(!i || av < q) ? `<span class="chip late">za mało</span>` : ""}</${i ? "a" : "div"}>`; }).join("");
+  const rows = items.map(x => { const i = S.items.get(x.itemId), q = +x.qty || 1, av = i ? avail(i) : 0; if (!i || av < q) short = true; return `<${i ? `a href="#${i.id}"` : "div"} class="row"><div class="row-main"><div class="row-title">${esc(i ? i.name : (x.itemName || "usunięte ze spisu"))}${q > 1 ? ` <span class="qty">×${q}</span>` : ""}</div><div class="row-sub">${i ? esc([locText(i), movesOf(i.id).map(moveShort).join("; "), `teraz dostępne ${av}`].filter(Boolean).join(" · ")) : "nie ma już w spisie"}</div></div>${(!i || av < q) ? `<span class="chip late">za mało</span>` : ""}</${i ? "a" : "div"}>`; }).join("");
   return `<section class="grp${past ? " late" : ""}">
     <div class="grp-head"><div class="grp-who"><div class="who-big">${esc(reqBy(p) || p.to || "")}</div><p class="meta">${[unitTxt(p), respNote(p), p.email, p.purpose ? `cel: ${p.purpose}` : ""].filter(Boolean).map(esc).join(" · ")}</p></div><span class="chip ${past ? "late" : today ? "ok" : "lent"}">${past ? `odbiór minął (${esc(fmtYMD(p.pickup))})` : today ? "odbiór dziś" : `odbiór ${esc(fmtYMD(p.pickup))}`}</span></div>
     <p class="meta">${esc(datesTxt(p))}</p>
+    ${(() => { const ws = [...new Set(items.map(x => S.items.get(x.itemId)).filter(Boolean).map(i => S.rooms.get(i.roomId)).filter(Boolean))].sort((a, b) => ordOf(a) - ordOf(b)).map(r => r.name); return ws.length > 1 ? `<p class="meta">Odbiór z ${ws.length} miejsc: ${esc(ws.join(", "))}</p>` : ""; })()}
     ${p.partial ? `<p class="hint t-plan">${IC.cal}Reszta wniosku: część rzeczy już wydano. Jeśli tego nie wydacie, użyj „Więcej → Odrzuć resztę”.</p>` : ""}
     <div class="list">${rows || `<p class="muted pad">Brak rzeczy na liście.</p>`}</div>
     ${p.note ? `<p class="meta">Uwagi: ${esc(p.note)}</p>` : ""}
@@ -2371,7 +2418,7 @@ function importForm(){
   const st = {rows:[]};
   openSheet("Wczytaj przedmioty z Excela", `<div class="f">
     <p class="lead">Dla rzeczy bez naklejek: wypełnij szablon, jedna rzecz w wierszu, i wczytaj go. Rzeczy z naklejkami dodawaj z telefonu, skanując naklejkę.</p>
-    <ol class="steps"><li><span><b>Nazwa</b> i <b>Pomieszczenie</b> są wymagane. Pomieszczenie wpisz tak jak w aplikacji.</span></li><li><span><b>Pudło</b>: jeśli takiego nie ma, aplikacja je założy.</span></li><li><span><b>Numerowane</b>: „tak” zrobi z 5 sztuk pięć osobnych pozycji „nr 1…5”, każdą z własnym kodem.</span></li><li><span><b>Zestaw</b>: np. „maszty x2; śledzie x20; tropik”.</span></li></ol>
+    <ol class="steps"><li><span><b>Nazwa</b> i <b>Pomieszczenie</b> są wymagane. Pomieszczenie wpisz tak jak w aplikacji.</span></li><li><span><b>Pudło / szafa / półka</b>: np. „Szafa 1”, „Półka 2”, „Skrzynia z linami”. Jeśli takiego nie ma, aplikacja je założy, a rodzaj odczyta z pierwszego słowa nazwy.</span></li><li><span><b>Numerowane</b>: „tak” zrobi z 5 sztuk pięć osobnych pozycji „nr 1…5”, każdą z własnym kodem.</span></li><li><span><b>Zestaw</b>: np. „maszty x2; śledzie x20; tropik”.</span></li></ol>
     <div class="actions"><button type="button" class="btn" data-act="imp-template">${IC.download}<span>Pobierz szablon</span></button><label class="btn btn-primary" for="imp-file">${IC.upload}<span>Wybierz plik</span></label><input id="imp-file" class="vh" type="file" accept=".xlsx,.xls,.csv"></div>
     <div id="imp-prev"></div>
   </div>`, w => {
@@ -2381,7 +2428,7 @@ function importForm(){
       prev.innerHTML = `<p class="muted">Czytam plik…</p>`;
       let rows; try { rows = await readSheetRows(f); } catch (err){ console.error(err); prev.innerHTML = `<p class="hint t-late">Nie udało się odczytać pliku. Zapisz go jako .xlsx.</p>`; return; }
       if (!rows.length){ prev.innerHTML = `<p class="hint t-late">Plik jest pusty.</p>`; return; }
-      const c = pickCols(Object.keys(rows[0]), [["name", [h => h.startsWith("nazwa")]], ["cat", [h => h.startsWith("kategor")]], ["room", [h => h.startsWith("pomieszcz")]], ["box", [h => h.startsWith("pud") || h.startsWith("pojemn")]], ["qty", [h => h.startsWith("ilosc") || h.startsWith("szt") || h.startsWith("liczba")]], ["num", [h => h.startsWith("numer")]], ["parts", [h => h.startsWith("zestaw") || h.startsWith("w zestawie")]], ["note", [h => h.startsWith("uwag")]]]);
+      const c = pickCols(Object.keys(rows[0]), [["name", [h => h.startsWith("nazwa")]], ["cat", [h => h.startsWith("kategor")]], ["room", [h => h.startsWith("pomieszcz")]], ["box", [h => h.startsWith("pud") || h.startsWith("pojemn") || h.startsWith("szaf") || h.startsWith("schow")]], ["qty", [h => h.startsWith("ilosc") || h.startsWith("szt") || h.startsWith("liczba")]], ["num", [h => h.startsWith("numer")]], ["parts", [h => h.startsWith("zestaw") || h.startsWith("w zestawie")]], ["note", [h => h.startsWith("uwag")]]]);
       if (!c.name || !c.room){ prev.innerHTML = `<p class="hint t-late">Brakuje kolumn „Nazwa” albo „Pomieszczenie”. Użyj szablonu.</p>`; return; }
       const roomBy = new Map(roomsArr().map(r => [norm(r.name).trim(), r]));
       st.rows = rows.map((r, k) => {
@@ -2396,7 +2443,7 @@ function importForm(){
       const ok = st.rows.filter(r => !r.err), errN = st.rows.length - ok.length, total = ok.reduce((s, r) => s + (r.numbered ? r.qty : 1), 0);
       const newBoxes = new Set(ok.filter(r => r.boxName && !r.box).map(r => r.room.id + "|" + norm(r.boxName)));
       prev.innerHTML = `<div class="imp-wrap"><table class="imp-table"><thead><tr><th>#</th><th>Nazwa</th><th>Gdzie</th><th>Szt.</th><th>Status</th></tr></thead><tbody>${st.rows.slice(0, 300).map(r => `<tr${r.err ? ` class="t-late"` : ""}><td>${r.line}</td><td>${esc(r.name)}${r.cat ? `<div class="hint">${esc(r.cat)}</div>` : ""}${r.parts.length ? `<div class="hint">${esc(r.parts.map(partTxt).join(", "))}</div>` : ""}</td><td>${esc([r.room ? r.room.name : "", r.boxName].filter(Boolean).join(" › "))}${r.boxName && !r.box && r.room ? ` <span class="hint">(nowe pudło)</span>` : ""}</td><td>${r.qty}${r.numbered ? " nr" : ""}</td><td>${r.err ? esc(r.err) : "OK"}</td></tr>`).join("")}</tbody></table></div>
-        <p class="meta"><b>${total}</b> ${pl(total, "pozycja", "pozycje", "pozycji")} do dodania${newBoxes.size ? `, ${newBoxes.size} ${pl(newBoxes.size, "nowe pudło", "nowe pudła", "nowych pudeł")}` : ""}${errN ? `. <span class="t-late">${errN} ${pl(errN, "wiersz z błędem nie zostanie dodany", "wiersze z błędem nie zostaną dodane", "wierszy z błędem nie zostanie dodanych")}.</span>` : "."}</p>
+        <p class="meta"><b>${total}</b> ${pl(total, "pozycja", "pozycje", "pozycji")} do dodania${newBoxes.size ? `, ${newBoxes.size} ${pl(newBoxes.size, "nowe pudło lub szafa", "nowe pudła lub szafy", "nowych pudeł lub szaf")}` : ""}${errN ? `. <span class="t-late">${errN} ${pl(errN, "wiersz z błędem nie zostanie dodany", "wiersze z błędem nie zostaną dodane", "wierszy z błędem nie zostanie dodanych")}.</span>` : "."}</p>
         ${total ? `<div class="form-actions"><button type="button" class="btn btn-primary" id="imp-run">Dodaj ${total} ${pl(total, "pozycję", "pozycje", "pozycji")}</button></div>` : ""}`;
       const run = $("#imp-run", w); if (run) run.addEventListener("click", () => runImport(st.rows.filter(r => !r.err), run));
     });
@@ -2411,7 +2458,7 @@ async function runImport(rows, btn){
       let boxId = r.box ? r.box.id : null;
       if (r.boxName && !r.box){
         const key = r.room.id + "|" + norm(r.boxName);
-        if (!boxCache.has(key)){ const id = newCode(), doc = {name:r.boxName, roomId:r.room.id, place:"", note:"", photo:null, codes:[], createdAt:t, createdBy:S.me.id, updatedAt:t, updatedBy:S.me.id}; await retry(() => S.db.doc("boxes/" + id).set(doc)); S.boxes.set(id, {id, ...doc}); boxCache.set(key, id); }
+        if (!boxCache.has(key)){ const id = newCode(), doc = {name:r.boxName, type:boxTypeGuess(r.boxName), roomId:r.room.id, place:"", note:"", photo:null, codes:[], createdAt:t, createdBy:S.me.id, updatedAt:t, updatedBy:S.me.id}; await retry(() => S.db.doc("boxes/" + id).set(doc)); S.boxes.set(id, {id, ...doc}); boxCache.set(key, id); }
         boxId = boxCache.get(key);
       }
       const n = r.numbered ? r.qty : 1;
@@ -2434,9 +2481,9 @@ async function importTemplate(){
     const X = window.XLSX, r0 = roomsArr()[0];
     const c0 = catsList();
     const ex = r0 ? [["Namiot NS 10-osobowy", c0[0] || "", r0.name, "", 4, "tak", "maszty x2; śledzie x20; tropik", ""], ["Ławka", c0.find(c => /meble/i.test(c)) || "", r0.name, "", 20, "nie", "", "drewniane"]] : [];
-    const ws = X.utils.aoa_to_sheet([["Nazwa", "Kategoria", "Pomieszczenie", "Pudło", "Ilość", "Numerowane", "Zestaw", "Uwagi"], ...ex]);
+    const ws = X.utils.aoa_to_sheet([["Nazwa", "Kategoria", "Pomieszczenie", "Pudło / szafa / półka", "Ilość", "Numerowane", "Zestaw", "Uwagi"], ...ex]);
     ws["!cols"] = [{wch:32}, {wch:22}, {wch:26}, {wch:24}, {wch:8}, {wch:12}, {wch:40}, {wch:30}];
-    const ref = X.utils.aoa_to_sheet([["Pomieszczenie", "Pudła w nim"], ...roomsArr().map(r => [r.name, boxesIn(r.id).map(b => b.name).join("; ")])]);
+    const ref = X.utils.aoa_to_sheet([["Pomieszczenie", "Pudła, szafy, półki w nim"], ...roomsArr().map(r => [r.name, boxesIn(r.id).map(b => b.name).join("; ")])]);
     ref["!cols"] = [{wch:30}, {wch:60}];
     const cref = X.utils.aoa_to_sheet([["Kategorie"], ...catsList().map(c => [c])]); cref["!cols"] = [{wch:30}];
     const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Spis"); X.utils.book_append_sheet(wb, ref, "Pomieszczenia"); X.utils.book_append_sheet(wb, cref, "Kategorie");
@@ -2738,7 +2785,7 @@ function scanResult(code){
   const aim = S.canWrite ? S.scanAim : "open";
   if (aim === "open"){ closeSheet(); go(code); return; }
   const [k, e] = findCode(code);
-  if (k !== "item"){ scanSay(k ? `To ${k === "box" ? "pudło" : "pomieszczenie"} „${e.name}”. Zeskanuj naklejkę przedmiotu.` : `Kodu ${fmtCode(code)} nie ma w spisie.`, true); return; }
+  if (k !== "item"){ scanSay(k ? `To ${k === "box" ? boxKindL(e) : "pomieszczenie"} „${e.name}”. Zeskanuj naklejkę przedmiotu.` : `Kodu ${fmtCode(code)} nie ma w spisie.`, true); return; }
   if (aim === "cart"){
     const c = S.cart.find(x => x.itemId === e.id), av = avail(e);
     if (c){
@@ -2891,7 +2938,7 @@ async function backupXlsx(){
     const items = [...S.items.values()].sort(byName), arch = [...S.archived.values()].sort(byName);
     add("Spis", ["Kod", "Inne naklejki", "Nazwa", "Kategoria", "Sztuk", "Dostępne", "Pomieszczenie", "Pudło", "W zestawie", "Naklejka", "Uwagi", "Dodano"], items.map(i => [i.id, arr(i.codes).join(", "), i.name, i.cat || "", qtyOf(i), avail(i), (S.rooms.get(i.roomId) || {}).name || "", (S.boxes.get(i.boxId) || {}).name || "", partsTxt(i.parts), i.label === true ? "tak" : i.label === false ? "nie" : "", i.note || "", dt(i.createdAt)]), [9, 14, 32, 20, 7, 9, 22, 22, 34, 9, 30, 16]);
     add("Pomieszczenia", ["Kod", "Nazwa", "Opis", "Kolejność"], roomsArr().map(r => [r.id, r.name, r.note || "", r.order ?? ""]), [9, 28, 40, 10]);
-    add("Pudła", ["Kod", "Nazwa", "Pomieszczenie", "Gdzie stoi", "Uwagi"], [...S.boxes.values()].sort(byName).map(b => [b.id, b.name, (S.rooms.get(b.roomId) || {}).name || "", b.place || "", b.note || ""]), [9, 28, 24, 24, 30]);
+    add("Pudła i szafy", ["Kod", "Rodzaj", "Nazwa", "Pomieszczenie", "Gdzie stoi", "Opis"], [...S.boxes.values()].sort(byName).map(b => [b.id, boxKind(b), b.name, (S.rooms.get(b.roomId) || {}).name || "", b.place || "", b.note || ""]), [9, 12, 28, 24, 24, 30]);
     add("Wypożyczenia", ["Przedmiot", "Kod", "Sztuk", "Jednostka", "Osoba", "E-mail", "Cel", "Wydano", "Używane do", "Zwrot do", "Status", "Zwrócono", "Oddał(a)", "Wydano bez", "Uwagi", "Uwagi do zwrotu"], S.loans.map(l => [loanName(l), l.itemId, lq(l), unitTxt(l), l.to || "", l.email || "", l.purpose || "", dt(l.out), l.useTo || "", l.due || "", l.open ? (isLate(l) ? "po terminie" : "wypożyczone") : "zwrócone", dt(l.back), l.returnedBy || "", partsTxt(l.partsMissing), l.note || "", l.backNote || ""]), [28, 9, 7, 22, 22, 24, 16, 16, 11, 11, 13, 16, 18, 20, 24, 30]);
     add("Usterki", ["Przedmiot", "Kod", "Opis", "Rodzaj", "Status", "Zgłoszono", "Od kogo", "Załatwiono"], S.issues.map(x => [x.itemName || "", x.itemId, x.text || "", ({broken:"usterka", missing:"brak", move:"do przeniesienia"})[x.kind] || x.kind || "", x.open ? "otwarta" : (({moved:"przeniesione", stay:"zostaje na nowym miejscu", fixed:"załatwiona", writeoff:"spisane ze stanu"})[x.resolution] || x.resolution || "załatwiona"), dt(x.at), x.from || "", dt(x.resolvedAt)]), [28, 9, 40, 10, 12, 16, 20, 16]);
     add("Zaplanowane", ["Odbiór", "Jednostka", "Osoba", "E-mail", "Cel", "Rzeczy", "Używane do", "Zwrot do", "Uwagi"], S.plans.map(p => [p.pickup || "", unitTxt(p), p.to || "", p.email || "", p.purpose || "", (p.items || []).map(x => `${(S.items.get(x.itemId) || {}).name || x.itemName}${(+x.qty || 1) > 1 ? ` ×${x.qty}` : ""}`).join("; "), p.useTo || "", p.due || "", p.note || ""]), [11, 22, 22, 24, 16, 50, 11, 11, 24]);
@@ -3252,7 +3299,7 @@ async function boot(){
 }
 boot();
 </script>
-<script src="./prod.js?v=20261210-przeniesienia2"></script>
+<script src="./prod.js?v=20261210-rezerwacje"></script>
 <script>if ("serviceWorker" in navigator) addEventListener("load", function(){ navigator.serviceWorker.register("./sw.js").catch(function(e){ console.warn("sw", e); }); });</script>
 
 </body></html>
