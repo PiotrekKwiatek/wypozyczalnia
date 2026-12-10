@@ -2418,7 +2418,7 @@ function importForm(){
   const st = {rows:[]};
   openSheet("Wczytaj przedmioty z Excela", `<div class="f">
     <p class="lead">Dla rzeczy bez naklejek: wypełnij szablon, jedna rzecz w wierszu, i wczytaj go. Rzeczy z naklejkami dodawaj z telefonu, skanując naklejkę.</p>
-    <ol class="steps"><li><span><b>Nazwa</b> i <b>Pomieszczenie</b> są wymagane. Pomieszczenie wpisz tak jak w aplikacji.</span></li><li><span><b>Pudło / szafa / półka</b>: np. „Szafa 1”, „Półka 2”, „Skrzynia z linami”. Jeśli takiego nie ma, aplikacja je założy, a rodzaj odczyta z pierwszego słowa nazwy.</span></li><li><span><b>Numerowane</b>: „tak” zrobi z 5 sztuk pięć osobnych pozycji „nr 1…5”, każdą z własnym kodem.</span></li><li><span><b>Zestaw</b>: np. „maszty x2; śledzie x20; tropik”.</span></li></ol>
+    <ol class="steps"><li><span><b>Nazwa</b> i <b>Pomieszczenie</b> są wymagane. Pomieszczenie wpisz tak jak w aplikacji.</span></li><li><span><b>Pudło / szafa / półka</b>: np. „Szafa 1”, „Półka 2”, „Skrzynia z linami”. Jeśli takiego nie ma, aplikacja je założy, a rodzaj odczyta z pierwszego słowa nazwy.</span></li><li><span><b>Numery</b>: jeśli chcecie rozróżniać sztuki, wpiszcie każdą w osobnym wierszu z numerem w nazwie, np. „Namiot NS nr 3”.</span></li><li><span><b>Zestaw</b>: np. „maszty x2; śledzie x20; tropik”.</span></li><li><span>Szary wiersz z podpowiedziami i przykłady zaczynające się od „np.” są pomijane.</span></li></ol>
     <div class="actions"><button type="button" class="btn" data-act="imp-template">${IC.download}<span>Pobierz szablon</span></button><label class="btn btn-primary" for="imp-file">${IC.upload}<span>Wybierz plik</span></label><input id="imp-file" class="vh" type="file" accept=".xlsx,.xls,.csv"></div>
     <div id="imp-prev"></div>
   </div>`, w => {
@@ -2435,6 +2435,8 @@ function importForm(){
         const g = key => c[key] ? String(r[c[key]] ?? "").trim() : "";
         const name = g("name"), roomName = g("room"), room = roomBy.get(norm(roomName).trim()), boxName = g("box");
         if (!name && !roomName) return null;
+        // 10.12: wiersz z podpowiedziami („Co wpisać: …”) i przykłady („np. …”) z szablonu
+        if (/^(co wpisa[cć]|np\.)/i.test(name)) return null;
         const box = room && boxName ? boxesIn(room.id).find(b => norm(b.name).trim() === norm(boxName).trim()) : null;
         const qty = Math.max(1, parseInt(g("qty"), 10) || 1), numbered = /^(tak|t|yes|y|1|x)$/i.test(g("num"));
         const err = !name ? "brak nazwy" : !room ? `nie ma pomieszczenia „${roomName}”` : (numbered && qty > 200 ? "za dużo sztuk do numerowania" : "");
@@ -2480,9 +2482,12 @@ async function importTemplate(){
     await loadScript(XLSX_URL);
     const X = window.XLSX, r0 = roomsArr()[0];
     const c0 = catsList();
-    const ex = r0 ? [["Namiot NS 10-osobowy", c0[0] || "", r0.name, "", 4, "tak", "maszty x2; śledzie x20; tropik", ""], ["Ławka", c0.find(c => /meble/i.test(c)) || "", r0.name, "", 20, "nie", "", "drewniane"]] : [];
-    const ws = X.utils.aoa_to_sheet([["Nazwa", "Kategoria", "Pomieszczenie", "Pudło / szafa / półka", "Ilość", "Numerowane", "Zestaw", "Uwagi"], ...ex]);
-    ws["!cols"] = [{wch:32}, {wch:22}, {wch:26}, {wch:24}, {wch:8}, {wch:12}, {wch:40}, {wch:30}];
+    const r1 = roomsArr()[1] || r0, cat = re => c0.find(c => re.test(c)) || c0[0] || "";
+    // wiersz 2: co wpisać, wiersze 3–4: przykłady; import je pomija („Co wpisać…”, „np. …”)
+    const hint = ["Co wpisać: nazwa rzeczy (wymagane). Numer, jeśli potrzebny, dopisz w nazwie: „Namiot NS nr 3”.", "Wybierz z arkusza Kategorie albo wpisz własną.", "Wymagane. Nazwa jak w aplikacji (arkusz Pomieszczenia).", "Opcjonalnie: w czym leży, np. „Szafa 1”, „Półka 2”. Jeśli nie ma, aplikacja założy.", "Liczba sztuk. Puste = 1.", "Opcjonalnie: części zestawu, średnik między nimi: „maszty x2; śledzie x20”.", "Opcjonalnie: stan, kolor, braki."];
+    const ex = r0 ? [["np. Menażka aluminiowa", cat(/kuchnia/i), r0.name, "Skrzynia kuchenna nr 1", 30, "", "z pokrywkami"], ["np. Namiot NS 10-osobowy nr 1", cat(/biwak/i), r1.name, "Regał A", 1, "maszty x2; śledzie x20; tropik", "łatany tropik"]] : [];
+    const ws = X.utils.aoa_to_sheet([["Nazwa", "Kategoria", "Pomieszczenie", "Pudło / szafa / półka", "Ilość", "Zestaw", "Uwagi"], hint, ...ex]);
+    ws["!cols"] = [{wch:36}, {wch:24}, {wch:26}, {wch:28}, {wch:11}, {wch:40}, {wch:32}];
     const ref = X.utils.aoa_to_sheet([["Pomieszczenie", "Pudła, szafy, półki w nim"], ...roomsArr().map(r => [r.name, boxesIn(r.id).map(b => b.name).join("; ")])]);
     ref["!cols"] = [{wch:30}, {wch:60}];
     const cref = X.utils.aoa_to_sheet([["Kategorie"], ...catsList().map(c => [c])]); cref["!cols"] = [{wch:30}];
@@ -3299,7 +3304,7 @@ async function boot(){
 }
 boot();
 </script>
-<script src="./prod.js?v=20261210-rezerwacje2"></script>
+<script src="./prod.js?v=20261210-szablon"></script>
 <script>if ("serviceWorker" in navigator) addEventListener("load", function(){ navigator.serviceWorker.register("./sw.js").catch(function(e){ console.warn("sw", e); }); });</script>
 
 </body></html>
