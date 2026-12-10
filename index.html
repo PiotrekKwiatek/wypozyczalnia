@@ -1,6 +1,9 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<!doctype html><html><head><meta charset=utf8><script>/* 10.12: wersja testowa (?test) trzyma szkice, koszyk i ustawienia osobno */(function(){try{if(!new URLSearchParams(location.search).has("test"))return;var p="test:",S=Storage.prototype,g=S.getItem,s=S.setItem,r=S.removeItem,L=function(t){try{return t===window.localStorage}catch(e){return false}};S.getItem=function(k){return g.call(this,L(this)?p+k:k)};S.setItem=function(k,v){return s.call(this,L(this)?p+k:k,v)};S.removeItem=function(k){return r.call(this,L(this)?p+k:k)}}catch(e){}})();</script><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <style>
 #inw-gate{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:24px;background:var(--bg)}
+.inw-test{position:sticky;top:0;z-index:300;background:#C2410C;color:#fff;text-align:center;font:600 13px/1.35 system-ui,sans-serif;padding:6px 12px;letter-spacing:.02em}
+.inw-test a{color:#fff;text-decoration:underline}
+body.is-test #inw-gate{top:30px}
 #inw-gate[hidden]{display:none}
 .inw-card{width:min(420px,100%);background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:28px 24px;box-shadow:var(--shadow);display:grid;gap:14px;text-align:center}
 .inw-mark{width:56px;height:56px;margin:0 auto;border-radius:14px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font:700 22px var(--f-display)}
@@ -118,6 +121,7 @@ body.role-druzynowy .row-wrap .d-loc{margin:0;min-width:0;overflow:hidden;text-o
 .dk-mn{font:600 13px/1 var(--f-mono)}
 .req-items li.rq-drop{background:transparent;border-style:dashed}
 .req-items .rq-note{display:block;margin-top:3px;font-size:13px;color:var(--warn);white-space:normal}
+.req-items .rq-loc{display:block;margin-top:3px;font-size:13px;color:var(--ink-2);white-space:normal}
 .req-items li.rq-drop > span:first-child{text-decoration:line-through;color:var(--ink-3)}
 .d-where{margin:0;font-size:15px;color:var(--ink-2)}
 </style>
@@ -126,7 +130,7 @@ window.__inwReady = new Promise(function(r){ window.__inwResolve = r; });
 window.claude = {use: function(n){ return window.__inwReady.then(function(a){ return a[n] || null; }); }};
 window.INW_BLOB = window.INW_BLOB || function(){ return ""; };
 </script>
-<script type="module" src="./fb.js?v=20261123-offline3"></script>
+<script type="module" src="./fb.js?v=20261210-test"></script>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icons/favicon.png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
@@ -324,6 +328,10 @@ img.broken{visibility:hidden}
 .issues-top{color:var(--warn)}
 .issues-top svg{width:18px;height:18px}
 .issue{display:grid;gap:4px;padding-top:10px;border-top:1px solid var(--line)}
+.issues.mvs{background:var(--lent-bg)}
+.issues.mvs .issues-top{color:var(--lent)}
+.issue.mv .issue-text svg{width:16px;height:16px;vertical-align:-3px;margin-right:6px;color:var(--lent)}
+.issue.mv a.issue-item{font-weight:700;color:var(--ink);text-decoration:none}
 .issues-top+.issue,.issues>.issue:first-child{border-top:0;padding-top:0}
 .issues a.issue-text{text-decoration:none;color:var(--warn)}
 .issue-text{font-weight:600;overflow-wrap:anywhere}
@@ -839,7 +847,13 @@ const lq = l => Math.max(1, +l.qty || 1);
 const isLate = l => !!(l.due && l.due < todayYMD());
 const loansOf = id => S.active.filter(l => l.itemId === id).sort((a, b) => String(a.out || "").localeCompare(String(b.out || "")));
 const lentQty = id => loansOf(id).reduce((s, l) => s + lq(l), 0);
-const issuesOf = id => S.issues.filter(x => x.itemId === id && x.open).sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+// 10.12: zwrot tymczasowo do innego pomieszczenia = zadanie „do przeniesienia” (w kolekcji usterek, kind "move");
+// przedmiot ma już docelowe miejsce, zadanie mówi, gdzie leży teraz i ile sztuk
+const isMove = x => x.kind === "move";
+const movesOpen = () => S.issues.filter(x => x.open && isMove(x) && S.items.has(x.itemId)).sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
+const movesOf = id => S.issues.filter(x => x.itemId === id && x.open && isMove(x));
+const moveShort = x => `${+x.qty > 1 ? `${+x.qty} szt. ` : ""}tymczasowo w: ${placeTxt(x.roomId, x.boxId) || "—"}`;
+const issuesOf = id => S.issues.filter(x => x.itemId === id && x.open && !isMove(x)).sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
 const missingQty = id => issuesOf(id).reduce((s, x) => s + (+x.missing || 0), 0);
 const avail = i => Math.max(0, qtyOf(i) - lentQty(i.id) - missingQty(i.id));
 function itemState(i){ const ls = loansOf(i.id); if (ls.some(isLate)) return "late"; return ls.length ? "lent" : "ok"; }
@@ -990,7 +1004,7 @@ function statusChip(i){
   return `<span class="chip ${late ? "late" : "lent"}">${late ? `po terminie${due ? ` (${esc(fmtYMD(due))})` : ""}` : (due ? `wypożyczone do ${esc(fmtYMD(due))}` : "wypożyczone")}</span>`;
 }
 function itemRow(i, showLoc){
-  const pi = planInfo(i), iss = issuesOf(i.id), sub = [showLoc ? esc(locText(i)) : "", esc(lentInfo(i)), iss.length ? `<span class="t-warn">${IC.alert}${esc(iss[0].text)}${iss.length > 1 ? ` (+${iss.length - 1})` : ""}</span>` : "", pi ? `<span class="t-plan">${IC.cal}${esc(pi)}</span>` : ""].filter(Boolean).join(" · ");
+  const pi = planInfo(i), iss = issuesOf(i.id), mv = movesOf(i.id), sub = [showLoc ? esc(locText(i)) : "", esc(lentInfo(i)), mv.length ? `<span class="t-plan">${IC.move}${esc(mv.map(moveShort).join("; "))}</span>` : "", iss.length ? `<span class="t-warn">${IC.alert}${esc(iss[0].text)}${iss.length > 1 ? ` (+${iss.length - 1})` : ""}</span>` : "", pi ? `<span class="t-plan">${IC.cal}${esc(pi)}</span>` : ""].filter(Boolean).join(" · ");
   const a = `<a class="row" href="#${i.id}">${thumb(i, "item")}<div class="row-main"><div class="row-title">${esc(i.name)}${qtyOf(i) !== 1 ? ` <span class="qty">×${qtyOf(i)}</span>` : ""}${warnMark(i)}</div>${sub ? `<div class="row-sub ml">${sub}</div>` : ""}</div>${statusChip(i)}</a>`;
   return S.canWrite ? `<div class="row-wrap${iss.length ? " has-issue" : ""}">${a}${cartBtn(i)}</div>` : (iss.length ? a.replace('<a class="row"', '<a class="row has-issue"') : a);
 }
@@ -1016,18 +1030,19 @@ function viewHome(){
   const rooms = roomsArr(), items = [...S.items.values()];
   if (!rooms.length && !items.length) return emptyHome();
   const lentItems = items.filter(i => loansOf(i.id).length).length, lateN = S.active.filter(isLate).length;
-  const issueN = S.issues.filter(x => x.open && S.items.has(x.itemId)).length;
+  const issueN = S.issues.filter(x => x.open && !isMove(x) && S.items.has(x.itemId)).length, moveN = movesOpen().length;
   const orphanItems = items.filter(i => !S.rooms.has(i.roomId)).sort(byName);
   const orphanBoxes = [...S.boxes.values()].filter(b => !S.rooms.has(b.roomId)).sort(byName);
   const headBtns = canFull() ? (S.arrange ? `<button type="button" class="btn btn-primary" data-act="arrange">Gotowe</button>` : `<div class="actions"><button type="button" class="btn btn-ghost" data-act="arrange">${IC.move}<span>Ułóż</span></button><button type="button" class="btn" data-act="add-room">${IC.plus}<span>Pomieszczenie</span></button></div>`) : "";
   const roomList = S.arrange ? `<p class="hint">Ustaw kolejność strzałkami. Zapisuje się od razu, u wszystkich.</p><div class="list">${rooms.map((r, k) => `<div class="row"><span class="thumb ph">${IC.room}</span><div class="row-main"><div class="row-title">${esc(r.name)}</div></div><div class="arr-btns"><button type="button" class="icon-btn" data-act="room-up" data-id="${r.id}"${k === 0 ? " disabled" : ""} aria-label="Przesuń w górę: ${esc(r.name)}">${IC.up}</button><button type="button" class="icon-btn" data-act="room-down" data-id="${r.id}"${k === rooms.length - 1 ? " disabled" : ""} aria-label="Przesuń w dół: ${esc(r.name)}">${IC.down}</button></div></div>`).join("")}</div>` : `<div class="list">${rooms.map(roomRow).join("")}</div>`;
   const bi = backupInfo();
-  const tools = [canFull() && S.downloads ? `<button type="button" class="btn btn-sm btn-ghost${bi.old ? " t-warn" : ""}" data-act="backup" title="${esc(bi.txt)}">${IC.download}<span>Kopia zapasowa (Excel)</span></button>` : "", S.downloads && items.length ? `<button type="button" class="btn btn-sm btn-ghost" data-act="export-csv">${IC.download}<span>Spis (CSV)</span></button>` : "", canFull() ? `<button type="button" class="btn btn-sm btn-ghost" data-act="import-items">${IC.upload}<span>Wczytaj z Excela</span></button>` : "", canFull() ? `<button type="button" class="btn btn-sm btn-ghost" data-act="units-edit">${IC.list}<span>Lista jednostek</span></button>` : "", S.archived.size ? `<a class="btn btn-sm btn-ghost" href="#archiwum">${IC.box}<span>Archiwum (${S.archived.size})</span></a>` : ""].filter(Boolean).join("");
+  const tools = [canFull() && S.downloads ? `<button type="button" class="btn btn-sm btn-ghost${bi.old ? " t-warn" : ""}" data-act="backup" title="${esc(bi.txt)}">${IC.download}<span>Kopia zapasowa (Excel)</span></button>` : "", S.downloads && items.length ? `<button type="button" class="btn btn-sm btn-ghost" data-act="export-csv">${IC.download}<span>Spis (CSV)</span></button>` : "", canFull() ? `<button type="button" class="btn btn-sm btn-ghost" data-act="import-items">${IC.upload}<span>Wczytaj z Excela</span></button>` : "", canFull() ? `<button type="button" class="btn btn-sm btn-ghost" data-act="units-edit">${IC.list}<span>Lista jednostek</span></button>` : "", canFull() ? `<button type="button" class="btn btn-sm btn-ghost" data-act="cats-edit">${IC.list}<span>Lista kategorii</span></button>` : "", S.archived.size ? `<a class="btn btn-sm btn-ghost" href="#archiwum">${IC.box}<span>Archiwum (${S.archived.size})</span></a>` : ""].filter(Boolean).join("");
   return `<div class="head"><div class="head-text"><div class="eyebrow">Spis rzeczy</div><h1>Pomieszczenia</h1></div>${headBtns}</div>
   ${S.arrange ? "" : `<div class="stats">
     <div class="stat"><b>${items.length}</b><span>${pl(items.length, "przedmiot", "przedmioty", "przedmiotów")}</span></div>
     <a class="stat${lateN ? " late" : ""}" href="#wypozyczone" data-act="lent-filter" data-f="all"><b>${lentItems}</b><span>${lateN ? `wypożyczone, ${lateN} po terminie` : "wypożyczone"}</span></a>
     <a class="stat${issueN ? " warn" : ""}" href="#wypozyczone" data-act="lent-filter" data-f="issues"><b>${issueN}</b><span>braki i usterki</span></a>
+    ${moveN ? `<a class="stat warn" href="#wypozyczone" data-act="lent-filter" data-f="moves"><b>${moveN}</b><span>do przeniesienia</span></a>` : ""}
   </div>`}
   ${rooms.length ? `<section class="sec">${roomList}</section>` : ""}
   ${S.arrange ? "" : catsHomeHTML()}
@@ -1055,7 +1070,8 @@ function viewRoom(r){
   ${arr(r.codes).length ? `<dl class="facts">${codesRow(r)}</dl>` : ""}
   ${entActions("room", r.id)}
   <section class="sec"><div class="sec-head"><h2 class="sec-title">Pudła i pojemniki<span class="n">${boxes.length}</span></h2>${addBtn("add-box", "Pudło", ` data-room="${r.id}"`)}</div>${boxes.length ? `<div class="list">${boxes.map(b => boxRow(b)).join("")}</div>` : `<p class="muted">Brak pudeł. Pudło to wszystko, co ma zawartość: skrzynia, karton, szafka, półka.</p>`}</section>
-  <section class="sec"><div class="sec-head"><h2 class="sec-title">Luzem<span class="n">${loose.length}</span></h2>${addBtn("add-item", "Przedmiot", ` data-room="${r.id}"`)}</div>${loose.length ? `<div class="list">${loose.map(i => itemRow(i, false)).join("")}</div>` : `<p class="muted">Nic nie leży tu luzem.</p>`}</section>`;
+  <section class="sec"><div class="sec-head"><h2 class="sec-title">Luzem<span class="n">${loose.length}</span></h2>${addBtn("add-item", "Przedmiot", ` data-room="${r.id}"`)}</div>${loose.length ? `<div class="list">${loose.map(i => itemRow(i, false)).join("")}</div>` : `<p class="muted">Nic nie leży tu luzem.</p>`}</section>
+  ${(() => { const mv = movesOpen().filter(x => x.roomId === r.id); return mv.length ? `<section class="sec"><div class="sec-head"><h2 class="sec-title">Tymczasowo tutaj, do przeniesienia<span class="n">${mv.length}</span></h2></div><div class="issues mvs">${mv.map(x => moveRow(x, true)).join("")}</div></section>` : ""; })()}`;
 }
 function viewBox(b){
   const r = S.rooms.get(b.roomId), its = itemsInBox(b.id);
@@ -1100,6 +1116,29 @@ function issueRow(x, withItem){
   if (x.photo) btns += `<button type="button" class="btn btn-sm btn-ghost" data-act="photo" data-id="${esc(x.photo)}">${IC.image}<span>Zdjęcie</span></button>`;
   return `<div class="issue">${withItem && it ? `<a href="#${it.id}" class="issue-text">${esc(it.name)}</a>` : ""}<div class="issue-text">${esc(x.text)}</div><p class="meta">${meta}</p>${btns ? `<div class="actions">${btns}</div>` : ""}</div>`;
 }
+function moveRow(x, withItem){
+  const it = S.items.get(x.itemId), q = +x.qty || 1;
+  const meta = [esc(fmtDate(x.at)), x.from ? `po zwrocie od ${fromWho(x)}` : "", x.by ? `odłożył(a) ${uidSpan(x.by, "ktoś")}` : ""].filter(Boolean).join(" · ");
+  const btns = S.canWrite ? `<div class="actions"><button type="button" class="btn btn-sm btn-primary" data-act="move-done" data-id="${x.id}">${IC.check}<span>Przeniesione</span></button><button type="button" class="btn btn-sm btn-ghost" data-act="move-stay" data-id="${x.id}">Zostaje tutaj</button></div>` : "";
+  return `<div class="issue mv">${withItem ? `<a href="#${esc(x.itemId)}" class="issue-item">${esc(it ? it.name : (x.itemName || "usunięty przedmiot"))}${q > 1 ? ` <span class="qty">×${q}</span>` : ""}</a>` : ""}<div class="issue-text">${IC.move}Teraz: <b>${esc(placeTxt(x.roomId, x.boxId) || "—")}</b> → zanieść do: <b>${esc(placeTxt(x.toRoomId, x.toBoxId) || "—")}</b>${!withItem && q > 1 ? ` (${q} szt.)` : ""}</div><p class="meta">${meta}</p>${btns}</div>`;
+}
+function movesPanel(i){
+  const mv = movesOf(i.id); if (!mv.length) return "";
+  return `<section class="issues mvs" aria-label="Do przeniesienia"><div class="issues-top">${IC.move}<span>Tymczasowo w innym miejscu</span><span class="n">${mv.length}</span></div>${mv.map(x => moveRow(x, false)).join("")}</section>`;
+}
+async function moveResolve(id, how, btn){
+  const x = S.issues.find(y => y.id === id); if (!x || !x.open){ toast("To przeniesienie jest już załatwione."); return; }
+  const i = S.items.get(x.itemId), t = now(), q = +x.qty || 1, name = (i ? i.name : x.itemName) || "rzecz";
+  if (btn) btn.disabled = true;
+  try {
+    // „zostaje tutaj”: tymczasowe miejsce staje się docelowym (przy kilku sztukach może powstać osobna pozycja)
+    let how2 = "";
+    if (how === "stay" && i && (x.roomId !== (i.roomId || "") || (x.boxId || "") !== (i.boxId || ""))) how2 = await relocate(i, Math.min(q, qtyOf(i)), {roomId:x.roomId, boxId:x.boxId || null}, null, 0, t);
+    await retry(() => S.db.doc("issues/" + id).update({open:false, resolvedAt:t, resolvedBy:S.me.id, resolution:how === "stay" ? "stay" : "moved"}));
+    logEv("move", how === "stay" ? `Zostaje na nowym miejscu: ${name}${q > 1 ? ` ×${q}` : ""}` : `Przeniesiono: ${name}${q > 1 ? ` ×${q}` : ""}`, {at:t, item:x.itemId, d:how === "stay" ? `miejsce: ${placeTxt(x.roomId, x.boxId) || "—"} (zamiast: ${placeTxt(x.toRoomId, x.toBoxId) || "—"})` : `z: ${placeTxt(x.roomId, x.boxId) || "—"} → do: ${placeTxt(x.toRoomId, x.toBoxId) || "—"}`});
+    toast(how === "stay" ? `Zapisano: ${name} zostaje na stałe w miejscu: ${placeTxt(x.roomId, x.boxId)}.${how2 === "split" ? " Powstała osobna pozycja z własnym kodem, wydrukuj jej naklejkę." : ""}` : `Przeniesione: ${name}.`);
+  } catch (e){ if (btn) btn.disabled = false; handleErr(e); }
+}
 function issuesPanel(i){
   const open = issuesOf(i.id); if (!open.length) return "";
   return `<section class="issues" aria-label="Braki i usterki"><div class="issues-top">${IC.alert}<span>Braki i usterki</span><span class="n">${open.length}</span></div>${open.map(x => issueRow(x, false)).join("")}</section>`;
@@ -1108,13 +1147,14 @@ function viewItem(i){
   const r = S.rooms.get(i.roomId), b = i.boxId ? S.boxes.get(i.boxId) : null, cr = [];
   if (r) cr.push([r.name, "#" + r.id]); if (b) cr.push([b.name, "#" + b.id]);
   const hist = S.loans.filter(l => l.itemId === i.id);
-  const fixed = S.issues.filter(x => x.itemId === i.id && !x.open).slice(0, 10);
+  const fixed = S.issues.filter(x => x.itemId === i.id && !x.open && !isMove(x)).slice(0, 10);
   const parts = normParts(i.parts), q = qtyOf(i), plans = plansFor(i.id);
   const where = `${r ? `<a href="#${r.id}">${esc(r.name)}</a>` : "—"}${b ? ` › <a href="#${b.id}">${esc(b.name)}</a>${b.place ? ` <span class="opt">(${esc(b.place)})</span>` : ""}` : (r ? ` <span class="opt">· luzem</span>` : "")}`;
   return `${crumbs(cr)}
   ${i.photo ? `<img class="photo" src="${esc(INW_BLOB(i.photo))}" data-blob="${esc(i.photo)}" alt="Zdjęcie: ${esc(i.name)}">` : ""}
   <div class="head"><div class="head-text"><div class="eyebrow">Przedmiot${q !== 1 ? ` · ${q} szt.` : ""}</div><h1>${esc(i.name)}</h1>${labelChip(i)}</div>${qrThumb(i.id)}</div>
   ${statusPanel(i)}
+  ${movesPanel(i)}
   ${issuesPanel(i)}
   ${plans.length ? `<section class="sec"><div class="sec-head"><h2 class="sec-title">Zaplanowane wydania<span class="n">${plans.length}</span></h2></div><div class="list">${plans.map(p => { const x = p.items.find(y => y.itemId === i.id); return `<a class="row" href="#wypozyczone" data-act="lent-filter" data-f="plans"><div class="row-main"><div class="row-title">${esc(p.to || "")}${(+x.qty || 1) > 1 ? ` <span class="qty">×${+x.qty}</span>` : ""}</div><div class="row-sub">${esc([unitTxt(p), `odbiór ${fmtYMD(p.pickup)}`, p.purpose].filter(Boolean).join(" · "))}</div></div><span class="chip lent">zaplanowane</span></a>`; }).join("")}</div></section>` : ""}
   <dl class="facts">
@@ -1149,14 +1189,19 @@ function lentRow(l){
 }
 function viewLent(){
   if (!ready()) return loadingView();
-  const f = [...(FEAT_REQ ? ["requests"] : []), "plans", "all", "issues"].includes(S.lentFilter) ? S.lentFilter : (FEAT_REQ ? "requests" : "all");
-  const openIss = S.issues.filter(x => x.open && S.items.has(x.itemId));
+  const f = [...(FEAT_REQ ? ["requests"] : []), "plans", "all", "issues", "moves"].includes(S.lentFilter) ? S.lentFilter : (FEAT_REQ ? "requests" : "all");
+  const openIss = S.issues.filter(x => x.open && !isMove(x) && S.items.has(x.itemId)), mvs = movesOpen();
   const newReq = S.requests.filter(r => (r.status || "nowy") === "nowy").length;
   // kolejność jak praca kwatermistrza (29.11): wnioski → zaplanowane → wypożyczone → braki i usterki
-  const segs = `<div class="seg" role="group" aria-label="Widok">${FEAT_REQ ? segBtnF(f, "requests", `Wnioski${newReq ? ` (${newReq})` : ""}`) : ""}${segBtnF(f, "plans", `Zaplanowane${S.plans.length ? ` (${S.plans.length})` : ""}`)}${segBtnF(f, "all", `Wypożyczone${S.active.length ? ` (${S.active.length})` : ""}`)}${segBtnF(f, "issues", `Braki i usterki${openIss.length ? ` (${openIss.length})` : ""}`)}</div>`;
-  const title = {all:"Wypożyczone", plans:"Zaplanowane", requests:"Wnioski", issues:"Do naprawy"}[f];
+  const segs = `<div class="seg" role="group" aria-label="Widok">${FEAT_REQ ? segBtnF(f, "requests", `Wnioski${newReq ? ` (${newReq})` : ""}`) : ""}${segBtnF(f, "plans", `Zaplanowane${S.plans.length ? ` (${S.plans.length})` : ""}`)}${segBtnF(f, "all", `Wypożyczone${S.active.length ? ` (${S.active.length})` : ""}`)}${segBtnF(f, "issues", `Braki i usterki${openIss.length ? ` (${openIss.length})` : ""}`)}${mvs.length || f === "moves" ? segBtnF(f, "moves", `Do przeniesienia${mvs.length ? ` (${mvs.length})` : ""}`) : ""}</div>`;
+  const title = {all:"Wypożyczone", plans:"Zaplanowane", requests:"Wnioski", issues:"Do naprawy", moves:"Do przeniesienia"}[f];
   const head = `<div class="head"><div class="head-text"><div class="eyebrow">Kto co ma</div><h1>${title}</h1></div></div>`;
   if (f === "issues") return `${head}${segs}${openIss.length ? `<section class="issues">${openIss.map(x => issueRow(x, true)).join("")}</section><p class="hint">Otwórz przedmiot, żeby oznaczyć usterkę jako naprawioną.</p>` : `<div class="empty"><h2>Nic nie czeka na naprawę</h2><p>Braki i usterki zgłoszone przy zwrocie albo ręcznie pojawią się tutaj, dopóki ktoś ich nie załatwi.</p></div>`}`;
+  if (f === "moves"){
+    if (!mvs.length) return `${head}${segs}<div class="empty"><h2>Wszystko leży na swoim miejscu</h2><p>Gdy przy zwrocie odłożysz coś tymczasowo, np. do Komendy, pojawi się tutaj, dopóki ktoś tego nie zaniesie na miejsce.</p></div>`;
+    const by = new Map(); mvs.forEach(x => { const k = placeTxt(x.roomId, x.boxId) || "—"; if (!by.has(k)) by.set(k, []); by.get(k).push(x); });
+    return `${head}${segs}<p class="hint">Rzeczy oddane tymczasowo w innym miejscu. Gdy je zaniesiesz, kliknij „Przeniesione”. Jeśli mają zostać tam na stałe, kliknij „Zostaje tutaj”.</p>${[...by.entries()].map(([k, l]) => `<section class="sec"><div class="sec-head"><h2 class="sec-title">Teraz w: ${esc(k)}<span class="n">${l.length}</span></h2></div><div class="issues mvs">${l.map(x => moveRow(x, true)).join("")}</div></section>`).join("")}`;
+  }
   if (f === "plans") return head + segs + viewPlans();
   if (f === "requests") return head + segs + viewRequests();
   const groups = new Map();
@@ -1825,7 +1870,7 @@ function lendRowHTML(r, k, planMode, single, skip){
   const short = !planMode && r.qty > av;
   const offN = r.off.size;
   return `<div class="lrow" data-k="${k}">
-    <div class="lrow-top"><div class="lrow-main"><div class="row-title">${esc(i.name)}</div><div class="row-sub">${esc([locText(i), q > 1 ? `dostępne ${av} z ${q}` : (av > 0 ? "dostępne" : "teraz niedostępne")].filter(Boolean).join(" · "))}</div></div>
+    <div class="lrow-top"><div class="lrow-main"><div class="row-title">${esc(i.name)}</div><div class="row-sub">${esc([locText(i), q > 1 ? `dostępne ${av} z ${q}` : (av > 0 ? "dostępne" : "teraz niedostępne")].filter(Boolean).join(" · "))}${movesOf(i.id).length ? ` <span class="t-plan">· ${esc(movesOf(i.id).map(moveShort).join("; "))}</span>` : ""}</div></div>
     ${q > 1 ? `<input class="inp qty-in" type="number" inputmode="numeric" min="1" max="${q}" value="${r.qty}" data-f="qty" aria-label="Ile sztuk: ${esc(i.name)}">` : ""}
     <button type="button" class="icon-btn" data-f="rm" aria-label="Usuń z listy: ${esc(i.name)}">${IC.x}</button></div>
     ${short ? `<p class="hint t-late" data-f="short">Wolnych jest teraz ${av} szt.</p>` : ""}
@@ -2011,13 +2056,17 @@ function openReturn(ids){
   const whoDefault = [...new Set(loans.map(l => l.to).filter(Boolean))].join(", ");
   openSheet(multi ? `Przyjmij zwrot (${loans.length})` : "Przyjmij zwrot", `<form class="f" novalidate>
     <div class="field"><label for="rt-who">Kto oddaje</label><input id="rt-who" maxlength="80" list="dl-people2" autocomplete="off" value="${esc(whoDefault)}"><datalist id="dl-people2">${peopleList().map(p => `<option value="${esc(p)}">`).join("")}</datalist><p class="hint">Zmień, jeśli oddaje ktoś inny niż osoba, która brała.</p></div>
+    ${multi && S.rooms.size > 1 ? `<div class="field"><label for="rt-tmp-all">Odkładasz wszystko tymczasowo gdzie indziej?</label><select id="rt-tmp-all"><option value="">Nie, każda rzecz na swoje miejsce</option>${roomsArr().map(r => `<option value="${r.id}">Tymczasowo do: ${esc(r.name)}</option>`).join("")}</select><p class="hint">Np. do Komendy, gdy nie ma kto zanieść do magazynu. Rzeczy trafią na listę „Do przeniesienia”, a przy każdej możesz zmienić, dokąd ma trafić.</p></div>` : ""}
     ${rs.map((r, k) => { const l = r.l, i = r.i, n = lq(l), fromTxt = placeTxt(r.from.roomId, r.from.boxId), miss = partsTxt(l.partsMissing); return `<section class="rrow" data-k="${k}">
       <div class="rrow-head"><div class="row-title">${esc(i ? i.name : l.itemName)}${n > 1 ? ` <span class="qty">×${n}</span>` : ""}</div>
       <p class="meta">${[who(l), unitTxt(l) ? esc(unitTxt(l)) : "", `od ${esc(fmtDate(l.out))}`, fromTxt ? `wzięte z: ${esc(fromTxt)}` : ""].filter(Boolean).join(" · ")}</p>${miss ? `<p class="meta">Wydano bez: ${esc(miss)}</p>` : ""}</div>
       ${n > 1 ? `<div class="field"><label for="rt-back-${k}">Ile sztuk wraca</label><input id="rt-back-${k}" data-f="back" type="number" inputmode="numeric" min="0" max="${n}" value="${n}"></div>
       <fieldset class="field fs" data-f="rest-f" hidden><legend class="flabel" data-f="rest-l"></legend><div class="tri">${radio("rest" + k, "out", "nadal są u tej osoby", true)}${radio("rest" + k, "lost", "nie wrócą (zgubione, zniszczone)")}</div></fieldset>` : `<div class="tri" role="group" aria-label="Co z tą rzeczą">${radio("one" + k, "back", "wraca", true)}${multi ? radio("one" + k, "out", "jeszcze nie oddaje") : ""}${radio("one" + k, "lost", "nie wróci (zgubiona, zniszczona)")}</div>`}
       <div class="rrow-body">
-      ${S.rooms.size ? `<div class="grid2 stack"><div class="field"><label for="rt-room-${k}">Odłóż do</label><select id="rt-room-${k}" data-f="room">${roomOpts(r.from.roomId)}</select></div><div class="field"><label for="rt-box-${k}">Pudło</label><select id="rt-box-${k}" data-f="box">${boxOpts(r.from.roomId, r.from.boxId)}</select></div></div><p class="hint t-lent" data-f="move-h" hidden></p>` : ""}
+      ${S.rooms.size ? `<div class="grid2 stack"><div class="field"><label for="rt-room-${k}">Odłóż do</label><select id="rt-room-${k}" data-f="room">${roomOpts(r.from.roomId)}</select></div><div class="field"><label for="rt-box-${k}">Pudło</label><select id="rt-box-${k}" data-f="box">${boxOpts(r.from.roomId, r.from.boxId)}</select></div></div>
+      <div data-f="tmp-wrap" hidden><label class="check"><input type="checkbox" data-f="tmp"> tylko tymczasowo, trzeba to potem przenieść</label>
+      <div class="grid2 stack" data-f="tmp-to" hidden><div class="field"><label for="rt-troom-${k}">Docelowo do</label><select id="rt-troom-${k}" data-f="troom">${roomOpts(r.from.roomId)}</select></div><div class="field"><label for="rt-tbox-${k}">Pudło</label><select id="rt-tbox-${k}" data-f="tbox">${boxOpts(r.from.roomId, r.from.boxId)}</select></div></div></div>
+      <p class="hint t-lent" data-f="move-h" hidden></p>` : ""}
       ${i ? `<label class="check"><input type="checkbox" data-f="label"${r.label ? " checked" : ""}> ma naklejkę</label>` : ""}
       ${i ? itemStateHTML(k, i.name) : ""}
       ${r.parts.length ? partsCheckHTML(r.parts, k, multi) : ""}
@@ -2032,14 +2081,21 @@ function openReturn(ids){
     const secOf = k => w.querySelector(`.rrow[data-k="${k}"]`);
     const oneOf = k => (secOf(k).querySelector(`input[name="one${k}"]:checked`) || {}).value || "";
     const gotOf = k => { const s = secOf(k), b = s.querySelector('[data-f="back"]'), n = lq(rs[k].l); return b ? clampInt(b.value, 0, n) : (oneOf(k) && oneOf(k) !== "back" ? 0 : n); };
-    const destOf = k => { const s = secOf(k), r = s.querySelector('[data-f="room"]'), b = s.querySelector('[data-f="box"]'); return {roomId:r ? r.value : rs[k].from.roomId, boxId:b ? b.value : rs[k].from.boxId}; };
+    // gdzie fizycznie odkładamy (pole „Odłóż do”) i czy to tylko tymczasowo; docelowe miejsce to „Docelowo do”
+    const putOf = k => { const s = secOf(k), r = s.querySelector('[data-f="room"]'), b = s.querySelector('[data-f="box"]'); return {roomId:r ? r.value : rs[k].from.roomId, boxId:b ? b.value : rs[k].from.boxId}; };
+    const tmpOn = k => { const s = secOf(k), w0 = s.querySelector('[data-f="tmp-wrap"]'), c = s.querySelector('[data-f="tmp"]'); return !!(w0 && !w0.hidden && c && c.checked); };
+    const destOf = k => { if (!tmpOn(k)) return putOf(k); const s = secOf(k); return {roomId:s.querySelector('[data-f="troom"]').value, boxId:s.querySelector('[data-f="tbox"]').value}; };
+    const tempOf = k => { if (!tmpOn(k)) return null; const p = putOf(k), d = destOf(k); return p.roomId === d.roomId && (p.boxId || "") === (d.boxId || "") ? null : p; };
     const updMove = k => {
       const s = secOf(k), h = s.querySelector('[data-f="move-h"]'), i = rs[k].i; if (!h || !i) return;
-      const d = destOf(k), got = gotOf(k);
+      const p = putOf(k), fr = rs[k].from, away = p.roomId !== (fr.roomId || "") || (p.boxId || "") !== (fr.boxId || "");
+      const tw = s.querySelector('[data-f="tmp-wrap"]'); if (tw){ tw.hidden = !away; s.querySelector('[data-f="tmp-to"]').hidden = !away || !s.querySelector('[data-f="tmp"]').checked; }
+      const d = destOf(k), got = gotOf(k), tmp = tempOf(k);
       const moved = d.roomId !== (i.roomId || "") || (d.boxId || "") !== (i.boxId || "");
-      if (!moved || !got){ h.hidden = true; return; }
-      const split = willSplit(i, got, rs[k].l.id, lq(rs[k].l) - got);
-      h.hidden = false; h.textContent = split ? `Powstanie osobna pozycja w: ${placeTxt(d.roomId, d.boxId)} (${got} szt.). Reszta zostaje na starym miejscu.` : `Przedmiot zmieni miejsce na: ${placeTxt(d.roomId, d.boxId)}.`;
+      if ((!moved && !tmp) || !got){ h.hidden = true; return; }
+      const split = moved && willSplit(i, got, rs[k].l.id, lq(rs[k].l) - got);
+      const where = moved ? (split ? `Powstanie osobna pozycja w: ${placeTxt(d.roomId, d.boxId)} (${got} szt.). Reszta zostaje na starym miejscu.` : `Przedmiot zmieni miejsce na: ${placeTxt(d.roomId, d.boxId)}.`) : "";
+      h.hidden = false; h.textContent = [tmp ? `Tymczasowo w: ${placeTxt(tmp.roomId, tmp.boxId)}. Trafi na listę „Do przeniesienia” (docelowo: ${placeTxt(d.roomId, d.boxId)}).` : "", where].filter(Boolean).join(" ");
     };
     const updItem = (sec) => { const k = sec.dataset.k, st = (sec.querySelector(`input[name="s${k}"]:checked`) || {}).value || "ok", dmg = (sec.querySelector('[data-f="idmg"]') || {}).checked; const d = sec.querySelector('[data-f="idesc"]'); if (d) d.hidden = st === "ok" && !dmg; };
     const updPart = (row, k) => {
@@ -2050,9 +2106,16 @@ function openReturn(ids){
     };
     rs.forEach((r, k) => updMove(k));
     form.addEventListener("change", e => {
-      const t = e.target, s = t.closest(".rrow"); if (!s) return; const k = +s.dataset.k;
+      const t = e.target;
+      if (t.id === "rt-tmp-all"){
+        // wszystko naraz tymczasowo w jedno miejsce; docelowo każda rzecz wraca tam, skąd ją wzięto
+        rs.forEach((r, k) => { const s = secOf(k), rm = s.querySelector('[data-f="room"]'); if (!rm) return; const to = t.value || r.from.roomId; rm.value = to; s.querySelector('[data-f="box"]').innerHTML = boxOpts(to, t.value ? "" : r.from.boxId); const c = s.querySelector('[data-f="tmp"]'); if (c) c.checked = !!t.value; updMove(k); });
+        return;
+      }
+      const s = t.closest(".rrow"); if (!s) return; const k = +s.dataset.k;
       if (t.dataset.f === "room"){ s.querySelector('[data-f="box"]').innerHTML = boxOpts(t.value, ""); updMove(k); }
-      else if (t.dataset.f === "box") updMove(k);
+      else if (t.dataset.f === "box" || t.dataset.f === "tmp" || t.dataset.f === "tbox") updMove(k);
+      else if (t.dataset.f === "troom"){ s.querySelector('[data-f="tbox"]').innerHTML = boxOpts(t.value, ""); updMove(k); }
       else if (t.name === "one" + k){ s.classList.toggle("off", t.value === "out"); updMove(k); }
       else if (t.dataset.f === "photo"){ const f = t.files && t.files[0]; const pv = s.querySelector('[data-f="ph-prev"]'); if (f){ files[k] = f; pv.src = URL.createObjectURL(f); pv.hidden = false; } }
       else if (t.dataset.f === "idmg" || /^s\d+$/.test(t.name || "")) updItem(s);
@@ -2078,10 +2141,10 @@ function openReturn(ids){
         const ist = {s:(s.querySelector(`input[name="s${k}"]:checked`) || {}).value || "ok", dmg:!!(s.querySelector('[data-f="idmg"]') || {}).checked, d:((s.querySelector('[data-f="idesc"]') || {}).value || "").trim()};
         if (ist.s === "partial" && !ist.d){ const el = s.querySelector('[data-f="idesc"]'); if (el){ el.setAttribute("aria-invalid", "true"); el.focus(); } toast(`Opisz, czego brakuje: ${r.i ? r.i.name : "rzecz"}`, "err"); return false; }
         const lab = s.querySelector('[data-f="label"]');
-        todo.push({k, r, cur, n, got, rest, restMode, states, ist, prob:((s.querySelector('[data-f="prob"]') || {}).value || "").trim(), dest:destOf(k), label:lab ? lab.checked : null, file:files[k] || null});
+        todo.push({k, r, cur, n, got, rest, restMode, states, ist, prob:((s.querySelector('[data-f="prob"]') || {}).value || "").trim(), dest:destOf(k), tmp:tempOf(k), label:lab ? lab.checked : null, file:files[k] || null});
       }
       if (!todo.length){ toast("Zaznacz, co wraca.", "err"); return false; }
-      const t = now(); let splitN = 0, issN = 0;
+      const t = now(); let splitN = 0, issN = 0, moveN = 0;
       for (const x of todo){
         const photo = (x.file && S.assets) ? (await S.assets.upload(await compressImage(x.file), {type:"image/jpeg"})).id : null;
         const stLbl = s => [s.s === "partial" ? "niekompletne" : s.s === "missing" ? "brak" : "", s.dmg ? "uszkodzone" : ""].filter(Boolean).join(" i ");
@@ -2102,15 +2165,20 @@ function openReturn(ids){
         if (x.restMode === "lost") iss.push({...base, kind:"missing", part:null, missing:x.rest, text:`Nie wróciło ${x.rest} szt.`});
         for (const d of iss) await retry(() => S.db.doc("issues/" + rid()).set(d));
         issN += iss.length;
+        // odłożone tymczasowo gdzie indziej: zadanie „do przeniesienia” (cofnięcie zwrotu też je usuwa)
+        if (x.tmp && x.got > 0){
+          await retry(() => S.db.doc("issues/" + rid()).set({...base, kind:"move", part:null, missing:0, qty:x.got, roomId:x.tmp.roomId || null, boxId:x.tmp.boxId || null, toRoomId:x.dest.roomId || null, toBoxId:x.dest.boxId || null, text:`Do przeniesienia: ${iName}${x.got > 1 ? ` ×${x.got}` : ""} z ${placeTxt(x.tmp.roomId, x.tmp.boxId)} do ${placeTxt(x.dest.roomId, x.dest.boxId)}`}));
+          moveN++;
+        }
         if (i && x.label !== null && x.label !== (i.label === true)) await retry(() => S.db.doc("items/" + i.id).update({label:x.label, updatedAt:t, updatedBy:S.me.id}));
         if (i && x.got > 0 && (x.dest.roomId !== (i.roomId || "") || (x.dest.boxId || "") !== (i.boxId || ""))){
           const how = await relocate(S.items.get(i.id) || i, x.got, x.dest, x.cur.id, x.restMode === "out" ? x.rest : 0, t); if (how === "split") splitN++;
         }
         const uT = unitTxt(x.cur);
-        logEv("back", x.got > 0 ? `Przyjęto zwrot: ${iName}${x.n > 1 ? ` ×${x.got}` : ""}` : `Zamknięto wypożyczenie: ${iName} (nie wróciło ${x.rest} szt.)`, {at:t, item:x.cur.itemId, loan:closedId, unit:uT, d:[`oddał(a): ${whoBack || x.cur.to || "—"}${uT ? `, ${uT}` : ""}`, x.rest > 0 && x.restMode === "out" ? `zostaje u nich ${x.rest} szt.` : "", x.got > 0 ? `odłożono: ${placeTxt(x.dest.roomId, x.dest.boxId) || "—"}` : "", backNote ? `uwagi: ${backNote}` : "bez uwag", photo ? "dodano zdjęcie" : ""].filter(Boolean).join(" · ")});
+        logEv("back", x.got > 0 ? `Przyjęto zwrot: ${iName}${x.n > 1 ? ` ×${x.got}` : ""}` : `Zamknięto wypożyczenie: ${iName} (nie wróciło ${x.rest} szt.)`, {at:t, item:x.cur.itemId, loan:closedId, unit:uT, d:[`oddał(a): ${whoBack || x.cur.to || "—"}${uT ? `, ${uT}` : ""}`, x.rest > 0 && x.restMode === "out" ? `zostaje u nich ${x.rest} szt.` : "", x.got > 0 ? (x.tmp ? `odłożono tymczasowo: ${placeTxt(x.tmp.roomId, x.tmp.boxId) || "—"}, docelowo: ${placeTxt(x.dest.roomId, x.dest.boxId) || "—"}` : `odłożono: ${placeTxt(x.dest.roomId, x.dest.boxId) || "—"}`) : "", backNote ? `uwagi: ${backNote}` : "bez uwag", photo ? "dodano zdjęcie" : ""].filter(Boolean).join(" · ")});
       }
       S.retBasket = S.retBasket.filter(id => !todo.some(x => x.cur.id === id));
-      toast(["Zwrot przyjęty.", issN ? `Do naprawy: ${issN}.` : "", splitN ? `Nowa pozycja w innym miejscu dostała własny kod, wydrukuj jej naklejkę.` : ""].filter(Boolean).join(" "));
+      toast(["Zwrot przyjęty.", issN ? `Do naprawy: ${issN}.` : "", moveN ? `Do przeniesienia: ${moveN}.` : "", splitN ? `Nowa pozycja w innym miejscu dostała własny kod, wydrukuj jej naklejkę.` : ""].filter(Boolean).join(" "));
       return true;
     });
   }, {noFocus:true});
@@ -2825,7 +2893,7 @@ async function backupXlsx(){
     add("Pomieszczenia", ["Kod", "Nazwa", "Opis", "Kolejność"], roomsArr().map(r => [r.id, r.name, r.note || "", r.order ?? ""]), [9, 28, 40, 10]);
     add("Pudła", ["Kod", "Nazwa", "Pomieszczenie", "Gdzie stoi", "Uwagi"], [...S.boxes.values()].sort(byName).map(b => [b.id, b.name, (S.rooms.get(b.roomId) || {}).name || "", b.place || "", b.note || ""]), [9, 28, 24, 24, 30]);
     add("Wypożyczenia", ["Przedmiot", "Kod", "Sztuk", "Jednostka", "Osoba", "E-mail", "Cel", "Wydano", "Używane do", "Zwrot do", "Status", "Zwrócono", "Oddał(a)", "Wydano bez", "Uwagi", "Uwagi do zwrotu"], S.loans.map(l => [loanName(l), l.itemId, lq(l), unitTxt(l), l.to || "", l.email || "", l.purpose || "", dt(l.out), l.useTo || "", l.due || "", l.open ? (isLate(l) ? "po terminie" : "wypożyczone") : "zwrócone", dt(l.back), l.returnedBy || "", partsTxt(l.partsMissing), l.note || "", l.backNote || ""]), [28, 9, 7, 22, 22, 24, 16, 16, 11, 11, 13, 16, 18, 20, 24, 30]);
-    add("Usterki", ["Przedmiot", "Kod", "Opis", "Rodzaj", "Status", "Zgłoszono", "Od kogo", "Załatwiono"], S.issues.map(x => [x.itemName || "", x.itemId, x.text || "", x.kind || "", x.open ? "otwarta" : (x.resolution || "załatwiona"), dt(x.at), x.from || "", dt(x.resolvedAt)]), [28, 9, 40, 10, 12, 16, 20, 16]);
+    add("Usterki", ["Przedmiot", "Kod", "Opis", "Rodzaj", "Status", "Zgłoszono", "Od kogo", "Załatwiono"], S.issues.map(x => [x.itemName || "", x.itemId, x.text || "", ({broken:"usterka", missing:"brak", move:"do przeniesienia"})[x.kind] || x.kind || "", x.open ? "otwarta" : (({moved:"przeniesione", stay:"zostaje na nowym miejscu", fixed:"załatwiona", writeoff:"spisane ze stanu"})[x.resolution] || x.resolution || "załatwiona"), dt(x.at), x.from || "", dt(x.resolvedAt)]), [28, 9, 40, 10, 12, 16, 20, 16]);
     add("Zaplanowane", ["Odbiór", "Jednostka", "Osoba", "E-mail", "Cel", "Rzeczy", "Używane do", "Zwrot do", "Uwagi"], S.plans.map(p => [p.pickup || "", unitTxt(p), p.to || "", p.email || "", p.purpose || "", (p.items || []).map(x => `${(S.items.get(x.itemId) || {}).name || x.itemName}${(+x.qty || 1) > 1 ? ` ×${x.qty}` : ""}`).join("; "), p.useTo || "", p.due || "", p.note || ""]), [11, 22, 22, 24, 16, 50, 11, 11, 24]);
     if (FEAT_REQ) add("Wnioski", ["Wysłany", "Status", "Jednostka", "Osoba", "E-mail", "Telefon", "Co", "Od", "Do", "Cel", "Uwagi"], S.requests.map(r => [dt(r.at), r.status || "nowy", r.unit || "", r.name || "", r.email || "", r.phone || "", r.what || "", r.from || "", r.to || "", r.purpose || "", r.note || ""]), [16, 12, 22, 22, 24, 14, 40, 11, 11, 16, 24]);
     add("Archiwum", ["Kod", "Nazwa", "Sztuk", "Było w", "Powód", "Notatka", "Spisano"], arch.map(i => [i.id, i.name, qtyOf(i), placeTxt(i.roomId, i.boxId), ARCH_LBL(i.archiveReason), i.archiveNote || "", dt(i.archivedAt)]), [9, 30, 7, 30, 20, 30, 16]);
@@ -2858,7 +2926,7 @@ function diffTxt(rows){
   const s = v => String(v == null ? "" : v).trim();
   return rows.filter(([, a, b]) => s(a) !== s(b)).map(([l, a, b]) => `${l}: ${s(a) || "—"} → ${s(b) || "—"}`).join("; ");
 }
-function LOG_LBL(k){ return {out:"wydanie", back:"zwrot", edit:"poprawka", extend:"przedłużenie", cancel:"anulowanie", undo:"cofnięcie zwrotu", item:"spis", place:"pomieszczenia i pudła", arch:"archiwum", issue:"usterka", plan:"plan wydania", req:"wniosek", label:"naklejka", import:"import", units:"jednostki"}[k] || "zmiana"; }
+function LOG_LBL(k){ return {out:"wydanie", back:"zwrot", edit:"poprawka", extend:"przedłużenie", cancel:"anulowanie", undo:"cofnięcie zwrotu", item:"spis", place:"pomieszczenia i pudła", arch:"archiwum", issue:"usterka", plan:"plan wydania", req:"wniosek", label:"naklejka", import:"import", units:"jednostki", move:"przeniesienie"}[k] || "zmiana"; }
 function logVisible(){
   const byId = new Map();
   for (const l of S.loans) byId.set(l.id, l);
@@ -2949,7 +3017,7 @@ function cartRowHTML(c){
   const i = S.items.get(c.itemId); if (!i) return "";
   const q = qtyOf(i), av = avail(i), short = c.qty > av, iss = issuesOf(i.id), pi = planInfo(i);
   return `<div class="lrow" data-id="${i.id}">
-    <div class="lrow-top"><div class="lrow-main"><a class="row-title lnk" href="#${i.id}">${esc(i.name)}</a><div class="row-sub">${esc([locText(i), q > 1 ? `dostępne ${av} z ${q}` : (av > 0 ? "dostępne" : "teraz niedostępne")].filter(Boolean).join(" · "))}</div></div>
+    <div class="lrow-top"><div class="lrow-main"><a class="row-title lnk" href="#${i.id}">${esc(i.name)}</a><div class="row-sub">${esc([locText(i), q > 1 ? `dostępne ${av} z ${q}` : (av > 0 ? "dostępne" : "teraz niedostępne")].filter(Boolean).join(" · "))}${movesOf(i.id).length ? ` <span class="t-plan">· ${esc(movesOf(i.id).map(moveShort).join("; "))}</span>` : ""}</div></div>
     ${q > 1 ? `<input class="inp qty-in" type="number" inputmode="numeric" min="1" max="${q}" value="${c.qty}" data-f="qty" data-id="${i.id}" aria-label="Ile sztuk: ${esc(i.name)}">` : ""}
     <button type="button" class="icon-btn" data-f="rm" data-id="${i.id}" aria-label="Usuń z koszyka: ${esc(i.name)}">${IC.x}</button></div>
     <p class="hint t-late" data-f="short"${short ? "" : " hidden"}>${av > 0 ? `Wolnych jest teraz ${av} szt.` : "Teraz niedostępne. Możesz to zaplanować na później."}</p>
@@ -3080,6 +3148,8 @@ document.addEventListener("click", e => {
     case "lab-nolabel": S.lab.noLabel = !S.lab.noLabel; render(); break;
     case "report": reportForm(id); break;
     case "issue-fix": resolveIssue(id, "fixed", b); break;
+    case "move-done": moveResolve(id, "moved", b); break;
+    case "move-stay": moveResolve(id, "stay", b); break;
     case "issue-off": resolveIssue(id, "writeoff", b); break;
     case "qr": qrSheet(id); break;
     case "lost-label": lostLabelSheet(b.dataset.kind, id); break;
@@ -3182,7 +3252,7 @@ async function boot(){
 }
 boot();
 </script>
-<script src="./prod.js?v=20261129-wnioski2"></script>
+<script src="./prod.js?v=20261210-przeniesienia2"></script>
 <script>if ("serviceWorker" in navigator) addEventListener("load", function(){ navigator.serviceWorker.register("./sw.js").catch(function(e){ console.warn("sw", e); }); });</script>
 
 </body></html>

@@ -88,5 +88,54 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"]));
       allow delete: if isStaff();
     }
+
+    // =====================================================================
+    // WERSJA TESTOWA (adres z ?test, 10.12): te same konta i role, osobne dane w kolekcjach test_*.
+    // Uprawnienia jak w prawdziwej wersji.
+    // =====================================================================
+    // ---- katalog dla drużynowych (wersja testowa) ----
+    match /test_public/{id} {
+      allow read: if isMember();
+      allow write: if isStaff();
+    }
+    match /test_blobs/{id} {
+      allow read: if isMember();
+      allow create, update: if isStaff();
+      allow delete: if isAdmin();
+    }
+
+    // ---- spis i wypożyczenia (wersja testowa) ----
+    match /test_rooms/{id} { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /test_boxes/{id} { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /test_items/{id} {
+      allow read: if isStaff();
+      allow create: if isAdmin() || (myRole() == "biuro" && biuroAdds());
+      allow update: if isStaff();
+      allow delete: if isAdmin();
+    }
+    match /test_loans/{id} { allow read, write: if isStaff(); }
+    match /test_issues/{id} { allow read, write: if isStaff(); }
+    match /test_plans/{id} { allow read, write: if isStaff(); }
+    match /test_log/{id} { allow read, write: if isStaff(); }
+    match /test_config/{id} {
+      allow read: if isMember();
+      allow write: if isAdmin() || (id == "backup" && isStaff());
+    }
+
+    // ---- wnioski (wersja testowa) ----
+    match /test_requests/{id} {
+      allow read: if isStaff() || (isMember() && resource.data.uid == request.auth.uid);
+      // admin może przenieść tu cudze wnioski (kopia danych testowych)
+      allow create: if isAdmin() || isMember()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == "nowy";
+      allow update: if isStaff()
+        || (isMember()
+            && resource.data.uid == request.auth.uid
+            && resource.data.status == "nowy"
+            && request.resource.data.status == "anulowany"
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"]));
+      allow delete: if isStaff();
+    }
   }
 }

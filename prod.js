@@ -128,6 +128,9 @@
       if (rm){ e.r = rm.name; if (typeof rm.order === "number") e.ro = rm.order; }
       if (bx && bx.name) e.b = bx.name;
       if (i.cat) e.k = i.cat;
+      // 10.12: odłożone tymczasowo gdzie indziej (np. w Komendzie) — drużynowy wie, skąd naprawdę odebrać
+      var mv = (S.issues || []).filter(function(x){ return x.itemId === i.id && x.open && x.kind === "move"; });
+      if (mv.length) e.t = mv.map(function(x){ return placeTxt(x.roomId, x.boxId); }).filter(Boolean).join(", ");
       out[i.id] = e;
     });
     return out;
@@ -335,7 +338,7 @@
   }
 
   function dRow(e, scope){
-    var c = inCart(e.id), loc = scope.t === "room" ? (e.b ? "pudło: " + e.b : "") : locTxt(e, true);
+    var c = inCart(e.id), loc = (scope.t === "room" ? (e.b ? "pudło: " + e.b : "") : locTxt(e, true)) + (e.t ? " · teraz tymczasowo: " + e.t : "");
     var btn = '<button type="button" class="cart-btn' + (c ? " on" : "") + '" data-act="d-add" data-id="' + e.id + '" aria-label="' + (c ? "We wniosku, zmień" : "Dodaj do wniosku") + ': ' + esc(e.n) + '">' + (c ? (e.q > 1 ? '<span class="cq">×' + c.qty + '</span>' : IC.check) : IC.plus) + '</button>';
     return '<div class="row-wrap' + (e.a > 0 ? "" : " dk-na") + '"><button type="button" class="row" data-act="d-item" data-id="' + e.id + '">' + dThumb(e) + '<div class="row-main"><div class="row-title">' + esc(e.n) + '</div><div class="row-sub"><span class="chip ' + (e.a > 0 ? "ok" : "mute") + '">' + availTxt(e) + '</span>' + (loc ? ' <span class="d-loc">' + esc(loc) + '</span>' : "") + '</div></div></button>' + btn + '</div>';
   }
@@ -450,7 +453,7 @@
     openSheet(e.n, '<form class="f" novalidate>'
       + (e.p ? '<img class="d-photo" src="' + esc(INW_BLOB(e.p)) + '" data-blob="' + esc(e.p) + '" alt="">' : "")
       + '<p><span class="chip ' + (e.a > 0 ? "ok" : "mute") + '">' + availTxt(e) + '</span></p>'
-      + (e.r || e.b ? '<p class="d-where"><b>Gdzie leży:</b> ' + esc(locTxt(e, true)) + '</p>' : "")
+      + (e.r || e.b ? '<p class="d-where"><b>Gdzie leży:</b> ' + esc(locTxt(e, true)) + (e.t ? ' <span class="t-plan">(teraz tymczasowo: ' + esc(e.t) + ')</span>' : "") + '</p>' : "")
       + (e.k ? '<p class="d-where"><b>Kategoria:</b> ' + esc(e.k) + '</p>' : "")
       + (e.a <= 0 ? '<p class="hint">Teraz wszystko jest wydane albo w naprawie. Możesz o to poprosić na późniejszy termin, biuro sprawdzi dostępność.</p>' : "")
       + (e.q > 1 ? '<div class="field"><label for="d-qty">Ile sztuk potrzebujesz?</label><input id="d-qty" class="inp qty-in" type="number" inputmode="numeric" min="1" max="' + e.q + '" value="' + (c ? c.qty : 1) + '"><p class="hint" id="d-qh"></p></div>' : "")
@@ -519,7 +522,9 @@
     if (outSt && Array.isArray(r.issuedList)){ base = r.issuedList; mode = "out"; rest = Array.isArray(r.plannedList) ? r.plannedList : []; }
     else if (st === "zaplanowany" && Array.isArray(r.plannedList)){ base = r.plannedList; mode = "plan"; }
     var same = function(a, b){ return a.itemId && b.itemId ? a.itemId === b.itemId : norm(a.itemName || "") === norm(b.itemName || ""); };
-    var li = function(x, tag, cls, note){ var q = +x.qty || 1; return '<li' + (cls ? ' class="' + cls + '"' : "") + '><span>' + esc(x.itemName || "?") + (q > 1 ? ' <span class="qty">×' + q + '</span>' : "") + (note ? '<small class="rq-note">Uwagi przy zwrocie: ' + esc(note) + '</small>' : "") + '</span>' + (tag ? '<span class="' + (cls === "rq-drop" ? "t-late" : cls === "rq-plan" ? "t-plan" : "muted") + '">' + tag + '</span>' : "") + '</li>'; };
+    // 10.12 (uwaga Kuby): przy rzeczach do odbioru widać, skąd je odebrać
+    var pick = function(x){ var e = S.cat[x.itemId]; if (!e) return ""; var s = locTxt(e, true); if (e.t) s = (s ? s + " · " : "") + "teraz tymczasowo: " + e.t; return s; };
+    var li = function(x, tag, cls, note, where){ var q = +x.qty || 1; return '<li' + (cls ? ' class="' + cls + '"' : "") + '><span>' + esc(x.itemName || "?") + (q > 1 ? ' <span class="qty">×' + q + '</span>' : "") + (where ? '<small class="rq-loc">Odbiór z: ' + esc(where) + '</small>' : "") + (note ? '<small class="rq-note">Uwagi przy zwrocie: ' + esc(note) + '</small>' : "") + '</span>' + (tag ? '<span class="' + (cls === "rq-drop" ? "t-late" : cls === "rq-plan" ? "t-plan" : "muted") + '">' + tag + '</span>' : "") + '</li>'; };
     if (!base) return '<ul class="req-items">' + req.map(function(x){ return li(x); }).join("") + '</ul>';
     var got = function(y){ return base.concat(rest).filter(function(x){ return same(x, y); }).reduce(function(s, x){ return s + (+x.qty || 1); }, 0); };
     var rows = base.map(function(x){
@@ -532,10 +537,10 @@
         else if (st === "czesciowo" && ret > 0) extraTag = "oddane " + ret + " z " + q;
         if (extraTag) tag = (tag ? tag + " · " : "") + extraTag;
       }
-      return li(x, tag, "", mode === "out" ? x.note : "");
+      return li(x, tag, "", mode === "out" ? x.note : "", mode === "plan" ? pick(x) : "");
     });
     // reszta po częściowym wydaniu: czeka na odbiór
-    rest.forEach(function(x){ rows.push(li(x, "do odbioru" + (r.plannedPickup ? " " + fmtYMD(r.plannedPickup) : ""), "rq-plan")); });
+    rest.forEach(function(x){ rows.push(li(x, "do odbioru" + (r.plannedPickup ? " " + fmtYMD(r.plannedPickup) : ""), "rq-plan", "", pick(x))); });
     req.forEach(function(y){ if (!base.concat(rest).some(function(x){ return same(x, y); })) rows.push(li(y, mode === "out" ? "nie wydano" : "biuro nie wyda", "rq-drop")); });
     return '<ul class="req-items">' + rows.join("") + '</ul>';
   }

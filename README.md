@@ -25,3 +25,11 @@ Kody QR na naklejkach prowadzą pod ten adres (`…/wypozyczalnia/#KOD`), więc 
 - `vendor/` – biblioteki (Firebase, kody QR, PDF, Excel), trzymane tutaj, żeby działały bez zewnętrznych serwerów.
 
 Wersja testowa (każdy ma własną kopię danych w przeglądarce) jest osobno: https://piotrekkwiatek.github.io/inwentarz/
+
+## Wersja testowa
+
+Adres z `?test` (np. `…/wypozyczalnia/?test`) to wersja do prób: te same konta i role, ale osobne dane
+w kolekcjach `test_*` (test_items, test_loans…). U góry jest pomarańczowy pasek „WERSJA TESTOWA”.
+Prawdziwa wersja (bez `?test`) nigdy nie czyta ani nie zapisuje danych testowych.
+Reguły dla `test_*` są w `firestore.rules` (blok „WERSJA TESTOWA”).
+
