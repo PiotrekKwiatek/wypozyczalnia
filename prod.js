@@ -124,7 +124,7 @@
     // 10.12 (pomysł Kamila): terminy zaplanowanych wydań [od odbioru, do zwrotu, sztuk], bez nazwisk; widzi je każdy
     (S.plans || []).forEach(function(p){ (Array.isArray(p.items) ? p.items : []).forEach(function(x){
       if (!x.itemId) return; var f = p.pickup || p.useFrom || ""; if (!f) return;
-      if (!zp.has(x.itemId)) zp.set(x.itemId, []); zp.get(x.itemId).push([f, p.due || p.useTo || f, +x.qty || 1]);
+      if (!zp.has(x.itemId)) zp.set(x.itemId, []); zp.get(x.itemId).push({f:f, t:p.due || p.useTo || f, q:+x.qty || 1});
     }); });
     S.items.forEach(function(i){
       var e = {n:i.name, q:qtyOf(i), a:avail(i)}; if (i.photo) e.p = i.photo; var c = arr(i.codes); if (c.length) e.c = c;
@@ -133,7 +133,7 @@
       if (rm){ e.r = rm.name; if (typeof rm.order === "number") e.ro = rm.order; }
       if (bx && bx.name){ e.b = bx.name; if (bx.type && bx.type !== "pudlo" && typeof boxKindL === "function") e.bt = boxKindL(bx); }
       if (i.cat) e.k = i.cat;
-      var z = zp.get(i.id); if (z) e.z = z.sort(function(a, b){ return a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]); });
+      var z = zp.get(i.id); if (z) e.z = z.sort(function(a, b){ return a.f.localeCompare(b.f) || a.t.localeCompare(b.t); });
       // 10.12: odłożone tymczasowo gdzie indziej (np. w Komendzie) — drużynowy wie, skąd naprawdę odebrać
       var mv = (S.issues || []).filter(function(x){ return x.itemId === i.id && x.open && x.kind === "move"; });
       if (mv.length) e.t = mv.map(function(x){ return placeTxt(x.roomId, x.boxId); }).filter(Boolean).join(", ");
@@ -275,7 +275,8 @@
   function boxTxt(e){ if (!e.b) return ""; var w = e.bt || "pudło"; return norm(e.b).indexOf(norm(w)) === 0 ? e.b : w + ": " + e.b; }
   function locTxt(e, withRoom){ return [withRoom ? e.r : "", boxTxt(e)].filter(Boolean).join(" · "); }
   // zaplanowane wypożyczenia (od odbioru do zwrotu), które jeszcze się nie skończyły
-  function resvOf(e){ var td = todayYMD(); return ((e && e.z) || []).filter(function(r){ return (r[1] || r[0] || "") >= td; }); }
+  // w bazie {f: odbiór, t: zwrot, q: sztuk} (Firestore nie przyjmuje tablic w tablicach); tutaj [f, t, q]
+  function resvOf(e){ var td = todayYMD(); return ((e && Array.isArray(e.z) && e.z) || []).map(function(r){ return [String(r.f || ""), String(r.t || r.f || ""), +r.q || 1]; }).filter(function(r){ return r[0] && r[1] >= td; }); }
   function resvRange(r){ return r[1] && r[1] !== r[0] ? fmtYMD(r[0]) + " – " + fmtYMD(r[1]) : fmtYMD(r[0]); }
   function resvBox(lines){
     if (!lines.length) return "";
