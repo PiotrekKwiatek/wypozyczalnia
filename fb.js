@@ -53,6 +53,25 @@ let netTest = false;
 window.INW_NET_TEST = {off:async () => { netTest = true; await disableNetwork(fs); netUI(); return "offline"; }, on:async () => { netTest = false; await enableNetwork(fs); netUI(); return "online"; }, pending:() => pendingN};
 if (new URLSearchParams(location.search).has("offline-test")){ netTest = true; disableNetwork(fs).catch(() => {}); }
 
+/* ---------- wersja testowa (10.12) ----------
+   Adres z ?test: te same konta i role (kolekcje roles, access, users), ale osobne dane: każda inna kolekcja
+   dostaje przedrostek test_ (test_items, test_loans…). Prawdziwa wersja (bez ?test) nigdy nie dotyka test_. */
+const TEST = new URLSearchParams(location.search).has("test");
+const SHARED = new Set(["roles", "access", "users"]);
+const P = path => { if (!TEST) return path; const [c, ...rest] = String(path).split("/"); return (SHARED.has(c) || c.startsWith("test_") ? c : "test_" + c) + (rest.length ? "/" + rest.join("/") : ""); };
+window.INW_TEST = TEST;
+if (TEST){
+  const mark = () => {
+    if (document.getElementById("inw-test")) return;
+    document.body.classList.add("is-test");
+    const b = document.createElement("div"); b.id = "inw-test"; b.className = "inw-test";
+    b.innerHTML = `WERSJA TESTOWA · dane nie są prawdziwe · <a href="${location.pathname}">przejdź do prawdziwej</a>`;
+    document.body.prepend(b);
+    if (!/^TEST/.test(document.title)) document.title = "TEST · " + document.title;
+  };
+  if (document.body) mark(); else document.addEventListener("DOMContentLoaded", mark);
+}
+
 /* ---------- baza: to samo API co w Claude ---------- */
 function mapErr(e){
   const raw = String((e && e.code) || "unavailable").replace(/^(firestore|auth)\//, "").replace(/-/g, "_");
@@ -73,7 +92,7 @@ function flat(o, pre, out){
   return out;
 }
 function mkQuery(path, cons){
-  const q = () => query(collection(fs, path), ...cons);
+  const q = () => query(collection(fs, P(path)), ...cons);
   return {
     where:(f, op, v) => mkQuery(path, [...cons, where(f, op, v)]),
     orderBy:(f, dir) => mkQuery(path, [...cons, orderBy(f, dir || "asc")]),
@@ -85,12 +104,12 @@ function mkQuery(path, cons){
 function mkColl(path){
   return Object.assign(mkQuery(path, []), {
     path,
-    doc:id => mkDoc(id ? `${path}/${id}` : doc(collection(fs, path)).path),
-    add:async data => { const r = mkDoc(doc(collection(fs, path)).path); await r.set(data); return r; }
+    doc:id => mkDoc(id ? `${path}/${id}` : doc(collection(fs, P(path))).path),
+    add:async data => { const r = mkDoc(doc(collection(fs, P(path))).path); await r.set(data); return r; }
   });
 }
 function mkDoc(path){
-  const ref = doc(fs, path);
+  const ref = doc(fs, P(path));
   return {
     id:ref.id, path,
     get:() => guard(async () => wDoc(await getDoc(ref))),
@@ -130,18 +149,18 @@ const assets = {
   upload:async b => {
     const d = await toDataURL(b);
     if (d.length > 900000) throw Object.assign(new Error("Zdjęcie jest za duże."), {code:"invalid_argument"});
-    const r = doc(collection(fs, "blobs"));
+    const r = doc(collection(fs, P("blobs")));
     await guard(() => W(setDoc(r, {d, at:nowISO(), by:U ? U.uid : ""})));
     blobs.set(r.id, d);
     return {id:r.id};
   },
-  delete:async id => { blobs.delete(id); try { await deleteDoc(doc(fs, "blobs", id)); } catch (_){} }
+  delete:async id => { blobs.delete(id); try { await deleteDoc(doc(fs, P("blobs"), id)); } catch (_){} }
 };
 window.INW_BLOB = id => blobs.get(id) || "";
 async function fillImg(img){
   const id = img.dataset.blob; if (!id || img.dataset.done) return;
   img.dataset.done = "1";
-  if (!blobs.has(id)){ try { const s = await getDoc(doc(fs, "blobs", id)); blobs.set(id, s.exists() ? s.data().d : ""); } catch (_){ blobs.set(id, ""); } }
+  if (!blobs.has(id)){ try { const s = await getDoc(doc(fs, P("blobs"), id)); blobs.set(id, s.exists() ? s.data().d : ""); } catch (_){ blobs.set(id, ""); } }
   const d = blobs.get(id); if (d) img.src = d; else img.classList.add("no-blob");
 }
 new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes){ if (n.nodeType !== 1) continue; if (n.matches && n.matches("img[data-blob]")) fillImg(n); if (n.querySelectorAll) n.querySelectorAll("img[data-blob]").forEach(fillImg); } })
