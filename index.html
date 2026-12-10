@@ -137,6 +137,9 @@ body.role-druzynowy .row-wrap .d-loc{margin:0;min-width:0;overflow:hidden;text-o
 .resv-q{font-weight:700;color:var(--plan);white-space:nowrap}
 .resv .hint{margin:0;color:var(--ink-2)}
 .t-res{color:var(--plan)}
+.newcat{display:flex;gap:6px;margin-top:6px;align-items:center}
+.newcat input{flex:1;min-width:0}
+.ca-row .newcat{grid-column:1/-1}
 .req-items li.rq-drop > span:first-child{text-decoration:line-through;color:var(--ink-3)}
 .d-where{margin:0;font-size:15px;color:var(--ink-2)}
 </style>
@@ -747,6 +750,45 @@ const PERSONAL = "Wypożyczenie osobiste";
 const DEFAULT_CATS = ["Sprzęt biwakowy", "Kuchnia obozowa", "Sprzęt pionierski", "Sprzęt elektroniczny", "Materiały programowe", "Meble i wyposażenie", "Inne"];
 const NOCAT = "~bez";
 function catsList(){ const d = S.config.get("categories"); const l = d && Array.isArray(d.list) ? d.list.filter(x => typeof x === "string" && x.trim()) : null; return l && l.length ? l : DEFAULT_CATS; }
+// 10.12: admin może dopisać nową kategorię prosto z wyboru kategorii („+ Dodaj nową kategorię…” pod listą)
+const NEWCAT = "~nowa";
+function catOptsAdd(cur){ return catOpts(cur) + (canFull() ? `<option value="${NEWCAT}">+ Dodaj nową kategorię…</option>` : ""); }
+async function addCategory(raw){
+  const name = String(raw || "").trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!name || name === NOCAT || name === NEWCAT) return "";
+  const list = catsList(), hit = list.find(c => norm(c).trim() === norm(name).trim()); if (hit) return hit;
+  const i = list.findIndex(c => norm(c).trim() === "inne"), next = [...list];
+  if (i >= 0 && i === list.length - 1) next.splice(i, 0, name); else next.push(name);   // „Inne” zostaje na końcu
+  await retry(() => S.db.doc("config/categories").set({list:next, updatedAt:now(), updatedBy:S.me.id}));
+  S.config.set("categories", {...(S.config.get("categories") || {}), list:next});
+  logEv("units", "Dodano kategorię", {d:name});
+  return name;
+}
+function wireNewCat(w){
+  const sels = () => $$("select[data-catsel]", w), remember = s => { if (s.value !== NEWCAT) s.dataset.prev = s.value; };
+  sels().forEach(remember);
+  w.addEventListener("change", e => {
+    const sel = e.target; if (!sel.matches || !sel.matches("select[data-catsel]")) return;
+    if (sel.value !== NEWCAT){ remember(sel); return; }
+    const open = sel.nextElementSibling && sel.nextElementSibling.classList.contains("newcat") ? sel.nextElementSibling : null;
+    if (open){ $("input", open).focus(); return; }
+    sel.insertAdjacentHTML("afterend", `<div class="newcat"><input maxlength="60" placeholder="np. Narzędzia" aria-label="Nazwa nowej kategorii"><button type="button" class="btn btn-sm btn-primary" data-nc="add">Dodaj</button><button type="button" class="btn btn-sm btn-ghost" data-nc="no">Anuluj</button></div>`);
+    const box = sel.nextElementSibling, inp = $("input", box), ok = $('[data-nc="add"]', box);
+    const cancel = () => { box.remove(); sel.value = sel.dataset.prev || ""; if (sel.value === "~" || sel.value === NEWCAT) sel.selectedIndex = 0; sel.focus(); };
+    const add = async () => {
+      const v = inp.value.trim(); if (!v){ inp.focus(); return; }
+      ok.disabled = true;
+      try {
+        const name = await addCategory(v); if (!name){ ok.disabled = false; inp.focus(); return; }
+        sels().forEach(s => { if (![...s.options].some(o => o.value === name)){ const o = document.createElement("option"); o.value = name; o.textContent = name; s.insertBefore(o, [...s.options].find(x => x.value === NEWCAT) || null); } });
+        box.remove(); sel.value = name; remember(sel); sel.dispatchEvent(new Event("change", {bubbles:true})); toast(`Dodano kategorię: ${name}`);
+      } catch (err){ console.error(err); ok.disabled = false; toast("Nie udało się dodać kategorii.", "err"); }
+    };
+    ok.addEventListener("click", add); $('[data-nc="no"]', box).addEventListener("click", cancel);
+    inp.addEventListener("keydown", ev => { if (ev.key === "Enter"){ ev.preventDefault(); add(); } else if (ev.key === "Escape"){ ev.preventDefault(); ev.stopPropagation(); cancel(); } });
+    inp.focus();
+  });
+}
 function catOpts(cur){ const l = catsList(), all = cur && !l.includes(cur) ? [...l, cur] : l; return `<option value="">— bez kategorii —</option>` + all.map(c => `<option${c === cur ? " selected" : ""}>${esc(c)}</option>`).join(""); }
 function catHref(c){ return "#kategoria/" + encodeURIComponent(c || NOCAT); }
 function catCounts(){ const m = new Map(); for (const i of S.items.values()){ const k = i.cat || ""; m.set(k, (m.get(k) || 0) + 1); } return m; }
@@ -777,12 +819,13 @@ function catAssignSheet(cat){
   if (!items.length) return;
   openSheet(none ? "Przypisz kategorie" : `Zmień kategorie: ${cat}`, `<form class="f" novalidate>
     <p class="hint">Wybierz kategorię przy każdej rzeczy. Zapiszą się tylko zmienione.</p>
-    <div class="field"><label for="ca-all">Ustaw wszystkim na liście</label><select id="ca-all"><option value="~">— nie zmieniaj —</option>${catOpts("").replace('<option value="">— bez kategorii —</option>', "")}</select></div>
-    <div class="ca-list">${items.map(i => `<div class="ca-row"><div class="ca-name"><span><b>${esc(i.name)}</b>${qtyOf(i) !== 1 ? ` <span class="qty">×${qtyOf(i)}</span>` : ""}</span><span class="hint">${esc(locText(i) || "bez pomieszczenia")}</span></div><select data-ca="${i.id}" aria-label="Kategoria: ${esc(i.name)}">${catOpts(i.cat || "")}</select></div>`).join("")}</div>
+    <div class="field"><label for="ca-all">Ustaw wszystkim na liście</label><select id="ca-all" data-catsel><option value="~">— nie zmieniaj —</option>${catOptsAdd("").replace('<option value="">— bez kategorii —</option>', "")}</select></div>
+    <div class="ca-list">${items.map(i => `<div class="ca-row"><div class="ca-name"><span><b>${esc(i.name)}</b>${qtyOf(i) !== 1 ? ` <span class="qty">×${qtyOf(i)}</span>` : ""}</span><span class="hint">${esc(locText(i) || "bez pomieszczenia")}</span></div><select data-ca="${i.id}" data-catsel aria-label="Kategoria: ${esc(i.name)}">${catOptsAdd(i.cat || "")}</select></div>`).join("")}</div>
     <div class="form-actions"><button type="button" class="btn" data-act="close-sheet">Anuluj</button><button type="submit" class="btn btn-primary">Zapisz</button></div></form>`, w => {
-    $("#ca-all", w).addEventListener("change", e => { const v = e.target.value; if (v === "~") return; $$("[data-ca]", w).forEach(s => { s.value = v; }); });
+    wireNewCat(w);
+    $("#ca-all", w).addEventListener("change", e => { const v = e.target.value; if (v === "~" || v === NEWCAT) return; $$("[data-ca]", w).forEach(s => { s.value = v; s.dataset.prev = v; }); });
     onSubmit(w, async () => {
-      const ch = $$("[data-ca]", w).map(s => [s.dataset.ca, s.value]).filter(([id, v]) => { const i = S.items.get(id); return i && (i.cat || "") !== v; });
+      const ch = $$("[data-ca]", w).map(s => [s.dataset.ca, s.value]).filter(([id, v]) => { const i = S.items.get(id); return i && v !== NEWCAT && (i.cat || "") !== v; });
       if (!ch.length){ toast("Nic się nie zmieniło."); return true; }
       const t = now();
       for (const [id, v] of ch) await retry(() => S.db.doc("items/" + id).update({cat:v, updatedAt:t, updatedBy:S.me.id}));
@@ -1663,7 +1706,7 @@ function itemForm(item, preset = {}){
   const parts = normParts(item && item.parts), lab = item ? item.label === true : !!code;
   openSheet(item ? "Edytuj przedmiot" : "Nowy przedmiot", `<form class="f" novalidate>${code ? codeHint(code) : ""}
     <div class="field"><label for="f-name">Nazwa</label><input id="f-name" maxlength="100" value="${esc(item && item.name)}" placeholder="np. Projektor Epson, Namiot 4-osobowy"></div>
-    <div class="field"><label for="f-cat">Kategoria</label><select id="f-cat">${catOpts(item ? (item.cat || "") : (preset.cat != null ? preset.cat : (S.last.cat || "")))}</select></div>
+    <div class="field"><label for="f-cat">Kategoria</label><select id="f-cat" data-catsel>${catOptsAdd(item ? (item.cat || "") : (preset.cat != null ? preset.cat : (S.last.cat || "")))}</select></div>
     <div class="grid2 stack">
       <div class="field"><label for="f-room">Pomieszczenie</label><select id="f-room">${roomOpts(rid0)}</select></div>
       <div class="field"><label for="f-box">Pudło, szafa, półka</label><select id="f-box">${boxOpts(rid0, bid)}</select></div>
@@ -1676,12 +1719,15 @@ function itemForm(item, preset = {}){
     ${formActions(item, !item && !code)}</form>`, w => {
     const ph = S.assets ? mountPhoto(w, item && item.photo) : null;
     const pr = $("#f-prows", w);
+    wireNewCat(w);
     $("#f-room", w).addEventListener("change", e => { $("#f-box", w).innerHTML = boxOpts(e.target.value, ""); });
     $("#f-padd", w).addEventListener("click", () => { pr.insertAdjacentHTML("beforeend", prowHTML({name:"", qty:1})); const ins = pr.querySelectorAll('[data-p="name"]'); ins[ins.length - 1].focus(); });
     pr.addEventListener("click", e => { const b = e.target.closest('[data-p="rm"]'); if (!b) return; const row = b.closest(".prow"); if (pr.children.length > 1) row.remove(); else { row.querySelector('[data-p="name"]').value = ""; row.querySelector('[data-p="qty"]').value = 1; } });
     onSubmit(w, async sub => {
       const name = $("#f-name", w).value.trim(); if (!name){ fieldErr(w, "#f-name", "Podaj nazwę przedmiotu."); return false; }
-      const roomId = $("#f-room", w).value, boxId = $("#f-box", w).value || null, cat = $("#f-cat", w).value || "";
+      const roomId = $("#f-room", w).value, boxId = $("#f-box", w).value || null;
+      let cat = $("#f-cat", w).value || "";
+      if (cat === NEWCAT){ const v = ($(".newcat input", w) || {}).value || ""; if (!v.trim()){ fieldErr(w, $(".newcat input", w) ? ".newcat input" : "#f-cat", "Wpisz nazwę nowej kategorii albo wybierz z listy."); return false; } cat = await addCategory(v); }
       const qty = clampInt($("#f-qty", w).value, 0, 99999);
       const partsNew = $$(".prow", w).map(r => ({name:$('[data-p="name"]', r).value.trim(), qty:clampInt($('[data-p="qty"]', r).value, 1, 9999) || 1})).filter(p => p.name).slice(0, 40);
       const note = $("#f-note", w).value.trim(), label = $("#f-label", w).checked, t = now();
@@ -3304,7 +3350,7 @@ async function boot(){
 }
 boot();
 </script>
-<script src="./prod.js?v=20261210-szablon"></script>
+<script src="./prod.js?v=20261210-kategorie"></script>
 <script>if ("serviceWorker" in navigator) addEventListener("load", function(){ navigator.serviceWorker.register("./sw.js").catch(function(e){ console.warn("sw", e); }); });</script>
 
 </body></html>
