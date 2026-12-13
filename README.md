@@ -20,7 +20,14 @@ Kody QR na naklejkach prowadzą pod ten adres (`…/wypozyczalnia/#KOD`), więc 
 - `index.html` – aplikacja.
 - `prod.js` – role, widok drużynowego, wnioski, użytkownicy, kategorie u drużynowych, instalacja na telefonie, oszczędne wczytywanie historii.
 - `fb.js` – logowanie i połączenie z bazą Firebase; `config.js` – ustawienia projektu Firebase (nie są tajne).
-- `firestore.rules` – reguły dostępu do bazy (w miejsce OWNER_EMAIL wpisany jest mail pierwszego admina w konsoli Firebase).
+- `firestore.rules` – reguły dostępu do bazy; plik jest dokładnie tym, co ma być w konsoli Firebase (Firestore Database → Rules). Role nadaje wyłącznie admin.
+
+## Bezpieczeństwo i dane osobowe (13.12)
+
+- Hasła mają co najmniej 15 znaków. Konta ze starszym, krótszym hasłem przy następnym wejściu ustawiają nowe. To samo minimum jest ustawione w konsoli Firebase (Authentication → Settings → Password policy, tryb „Notify”).
+- Aplikacja nie zbiera numerów telefonów. Dane osobowe to tylko imię i nazwisko, e-mail i to, co jest potrzebne przy wypożyczeniach.
+- Klauzula o danych osobowych (wzór ZHP: współadministratorzy ZHP i Chorągiew Dolnośląska, inspektor rodo@zhp.pl) jest przy logowaniu, rejestracji, wniosku, wydaniu i w menu konta. Treść jest w `fb.js` (stała `PRIV` i funkcja `privHTML`).
+- W repozytorium nie ma danych osobowych: dane są tylko w Firebase.
 - `sw.js`, `manifest.webmanifest`, `icons/` – aplikacja na telefonie i praca przy słabym zasięgu.
 - `vendor/` – biblioteki (Firebase, kody QR, PDF, Excel), trzymane tutaj, żeby działały bez zewnętrznych serwerów.
 

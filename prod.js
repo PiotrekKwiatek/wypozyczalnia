@@ -266,7 +266,7 @@
     var c = String(code || "").toUpperCase(); if (S.cat[c]) return c;
     var hit = Object.keys(S.cat).find(function(id){ return (S.cat[id].c || []).indexOf(c) >= 0; }); return hit || null;
   }
-  function dThumb(e){ return e && e.p ? '<img class="thumb" src="' + esc(INW_BLOB(e.p)) + '" data-blob="' + esc(e.p) + '" alt="" loading="lazy">' : '<span class="thumb ph">' + IC.item + '</span>'; }
+  function dThumb(e){ return e && e.p ? '<img class="thumb"' + blobSrc(e.p, 1) + ' data-blob="' + esc(e.p) + '" alt="">' : '<span class="thumb ph">' + IC.item + '</span>'; }
   function availTxt(e){ return e.a > 0 ? (e.q > 1 ? "dostępne " + e.a + " z " + e.q : "dostępne") : "teraz niedostępne"; }
   var NOROOM = "Bez pomieszczenia", NOCAT_D = "Bez kategorii";
   function roomOf(e){ return e.r || NOROOM; }
@@ -443,7 +443,7 @@
     var base = fams[M[0].id].base, free = M.filter(function(e){ return e.a > 0; }), had = M.filter(function(e){ return inCart(e.id); }), p = M.find(function(e){ return e.p; });
     var mem = M.map(function(e){ var rv = resvOf(e); return '<li><span class="dk-mn">nr ' + fams[e.id].num + '</span><span class="chip ' + (e.a > 0 ? "ok" : "mute") + '">' + (e.a > 0 ? "dostępny" : "teraz niedostępny") + '</span><span class="d-loc">' + esc(locTxt(e, true) || "—") + (rv.length ? ' · <span class="t-res">zarezerw. ' + esc(rv.map(resvRange).join(", ")) + '</span>' : "") + '</span></li>'; }).join("");
     openSheet(base, '<form class="f" novalidate>'
-      + (p ? '<img class="d-photo" src="' + esc(INW_BLOB(p.p)) + '" data-blob="' + esc(p.p) + '" alt="">' : "")
+      + (p ? '<img class="d-photo"' + blobSrc(p.p) + ' data-blob="' + esc(p.p) + '" alt="">' : "")
       + '<p><span class="chip ' + (free.length ? "ok" : "mute") + '">' + (free.length ? "dostępne " + free.length + " z " + M.length : "teraz niedostępne") + '</span></p>'
       + (function(){ var g = new Map(); M.forEach(function(e){ resvOf(e).forEach(function(r){ var k = r[0] + "|" + r[1]; if (!g.has(k)) g.set(k, {r:r, n:0}); g.get(k).n += 1; }); });
           return resvBox(Array.from(g.values()).sort(function(a, b){ return a.r[0].localeCompare(b.r[0]); }).map(function(x){ return {d:resvRange(x.r), q:x.n + " z " + M.length + " szt."}; })); })()
@@ -471,7 +471,7 @@
     var e = S.cat[id]; if (!e) return;
     var c = S.dcart.find(function(x){ return x.itemId === id; });
     openSheet(e.n, '<form class="f" novalidate>'
-      + (e.p ? '<img class="d-photo" src="' + esc(INW_BLOB(e.p)) + '" data-blob="' + esc(e.p) + '" alt="">' : "")
+      + (e.p ? '<img class="d-photo"' + blobSrc(e.p) + ' data-blob="' + esc(e.p) + '" alt="">' : "")
       + '<p><span class="chip ' + (e.a > 0 ? "ok" : "mute") + '">' + availTxt(e) + '</span></p>'
       + resvBox(resvOf(e).map(function(r){ return {d:resvRange(r), q:e.q > 1 ? r[2] + " z " + e.q + " szt." : ""}; }))
       + (e.r || e.b ? '<p class="d-where"><b>Gdzie leży:</b> ' + esc(locTxt(e, true)) + (e.t ? ' <span class="t-plan">(teraz tymczasowo: ' + esc(e.t) + ')</span>' : "") + '</p>' : "")
@@ -497,7 +497,7 @@
       w.refreshRows = function(){ var r = $("#dc-rows", w); if (r) r.innerHTML = rows(); };
     }, {noFocus:true});
   }
-  function dDraft(){ try { return JSON.parse(localStorage.getItem("inwh-dreq") || "{}") || {}; } catch (_){ return {}; } }
+  function dDraft(){ try { var d = JSON.parse(localStorage.getItem("inwh-dreq") || "{}") || {}; if ("phone" in d){ delete d.phone; localStorage.setItem("inwh-dreq", JSON.stringify(d)); } return d; } catch (_){ return {}; } }
   function dSend(){
     var list = S.dcart.filter(function(c){ return S.cat[c.itemId]; });
     if (!list.length){ toast("Najpierw dodaj rzeczy do wniosku."); return; }
@@ -506,11 +506,13 @@
     openSheet("Wniosek o sprzęt", '<form class="f" novalidate>'
       + '<ul class="req-items">' + list.map(function(c){ var e = S.cat[c.itemId]; return '<li><span>' + esc(e.n) + (c.qty > 1 ? ' <span class="qty">×' + c.qty + '</span>' : "") + '<small class="rq-res" data-id="' + esc(c.itemId) + '" hidden></small></span><span class="' + (e.a >= c.qty ? "t-ok" : "t-late") + '">' + (e.a >= c.qty ? "dostępne teraz" : e.a > 0 ? "teraz wolne " + e.a : "teraz niedostępne") + '</span></li>'; }).join("") + '</ul>'
       + '<div class="field"><label for="dq-unit">Jednostka</label><select id="dq-unit">' + unitOpts + '</select></div>'
-      + '<div class="grid2"><div class="field"><label for="dq-resp">Osoba odpowiedzialna</label><input id="dq-resp" maxlength="60" autocomplete="name" value="' + esc(d.resp || ACC().name || "") + '"></div><div class="field"><label for="dq-phone">Telefon <span class="opt">(opcjonalnie)</span></label><input id="dq-phone" type="tel" inputmode="tel" maxlength="20" value="' + esc(d.phone || "") + '"></div></div>'
+      // 13.12: bez telefonu: z wnioskującym biuro kontaktuje się mailem z konta
+      + '<div class="field"><label for="dq-resp">Osoba odpowiedzialna</label><input id="dq-resp" maxlength="60" autocomplete="name" value="' + esc(d.resp || ACC().name || "") + '"></div>'
       // 29.11: drużynowy podaje tylko dni, w które sprzęt jest potrzebny; odbiór i zwrot ustala biuro przy przyjmowaniu wniosku
       + '<fieldset class="field fs"><legend class="flabel">Termin wypożyczenia</legend><div class="grid2"><div class="field"><label for="dq-from">Od</label><input id="dq-from" type="date" min="' + today + '" value="' + esc(d.from && d.from >= today ? d.from : "") + '"></div><div class="field"><label for="dq-to">Do</label><input id="dq-to" type="date" min="' + today + '" value="' + esc(d.to && d.to >= today ? d.to : "") + '"></div></div><p class="hint">Dni, w które sprzęt będzie u Was używany. Odbiór i zwrot ustali z Tobą biuro hufca.</p></fieldset>'
       + '<div class="field"><label for="dq-purpose">Cel wypożyczenia <span class="opt">(opcjonalnie)</span></label><input id="dq-purpose" maxlength="120" placeholder="np. biwak drużyny" value="' + esc(d.purpose || "") + '"></div>'
       + '<div class="field"><label for="dq-note">Uwagi <span class="opt">(opcjonalnie, np. kto odbierze sprzęt)</span></label><textarea id="dq-note" rows="2" maxlength="500">' + esc(d.note || "") + '</textarea></div>'
+      + '<div class="hint inw-privbox">Wniosek z Twoim mailem, osobą odpowiedzialną i terminami zobaczy biuro hufca. ' + (window.INW_PRIV_DETAILS ? window.INW_PRIV_DETAILS() : "") + '</div>'
       + '<div class="form-actions"><button type="button" class="btn" data-act="d-cart">Zmień rzeczy</button><span class="spacer"></span><button type="submit" class="btn btn-primary">Wyślij wniosek</button></div></form>', function(w){
       var f = $("form", w), from = $("#dq-from", w), to = $("#dq-to", w);
       // 10.12: gdy wybrany termin zachodzi na czyjąś rezerwację, widać to od razu przy rzeczy
@@ -519,7 +521,7 @@
           el.hidden = !hit.length; if (!hit.length) return; var n = hit.reduce(function(s, r){ return s + r[2]; }, 0);
           el.textContent = "W tym terminie zarezerwowane" + (e.q > 1 ? " " + n + " z " + e.q + " szt." : "") + " (" + hit.map(resvRange).join(", ") + "). Biuro sprawdzi, co da się wydać."; }); };
       from.addEventListener("change", upRes); to.addEventListener("change", upRes); upRes();
-      var save = function(){ try { localStorage.setItem("inwh-dreq", JSON.stringify({unit:$("#dq-unit", w).value, resp:$("#dq-resp", w).value, phone:$("#dq-phone", w).value, from:from.value, to:to.value, purpose:$("#dq-purpose", w).value, note:$("#dq-note", w).value})); } catch (_){} };
+      var save = function(){ try { localStorage.setItem("inwh-dreq", JSON.stringify({unit:$("#dq-unit", w).value, resp:$("#dq-resp", w).value, from:from.value, to:to.value, purpose:$("#dq-purpose", w).value, note:$("#dq-note", w).value})); } catch (_){} };
       f.addEventListener("input", save); f.addEventListener("change", function(){ if (from.value) to.min = from.value; save(); });
       onSubmit(w, async function(){
         var unit = $("#dq-unit", w).value, resp = $("#dq-resp", w).value.trim(), fv = from.value, tv = to.value;
@@ -529,7 +531,7 @@
         if (!tv || tv < fv){ fieldErr(w, "#dq-to", "Podaj, do kiedy sprzęt jest potrzebny (nie wcześniej niż „od”)."); return false; }
         var items = list.map(function(c){ return {itemId:c.itemId, itemName:S.cat[c.itemId].n, qty:c.qty}; });
         var personal = unit === PERSONAL, t = now();
-        var docData = {source:"app", uid:ACC().uid, email:ACC().email, name:ACC().name || resp, account:ACC().name || "", resp:resp, useDates:true, phone:$("#dq-phone", w).value.trim(), unit:personal ? "" : unit, personal:personal,
+        var docData = {source:"app", uid:ACC().uid, email:ACC().email, name:ACC().name || resp, account:ACC().name || "", resp:resp, useDates:true, unit:personal ? "" : unit, personal:personal,
           items:items, what:items.map(function(x){ return x.itemName + (x.qty > 1 ? " ×" + x.qty : ""); }).join(", "), from:fv, to:tv,
           purpose:$("#dq-purpose", w).value.trim(), note:$("#dq-note", w).value.trim(), status:"nowy", at:t, updatedAt:t};
         await retry(function(){ return S.db.collection("requests").doc().set(docData); });
@@ -719,11 +721,28 @@
   var _viewCatalog = viewCatalog;
   viewCatalog = function(scope, focusId){ return (scope || S.q.trim() ? "" : installStrip()) + _viewCatalog(scope, focusId); };
 
+  /* ---------- 13.12: telefony usunięte z systemu ----------
+     Wnioski nie zbierają już telefonu. Stare wnioski z polem „phone” czyści admin: raz po wczytaniu wniosków
+     (osobno w prawdziwej i w testowej wersji, bo to osobne dane). */
+  var phonesDone = false;
+  function cleanPhones(){
+    if (phonesDone || !isAdmin() || !S.db || !S.got || !S.got.requests || !window.INW_DB || !window.INW_DB.deleteField) return;
+    phonesDone = true;
+    var old = (S.requests || []).filter(function(r){ return r && Object.prototype.hasOwnProperty.call(r, "phone"); });
+    if (!old.length) return;
+    Promise.all(old.map(function(r){ return S.db.doc("requests/" + r.id).update({phone:window.INW_DB.deleteField()}); }))
+      .then(function(){ logEv("users", "Usunięto numery telefonów ze starych wniosków: " + old.length, {}); })
+      .catch(function(e){ phonesDone = false; console.warn("telefony", e); });
+  }
+  var _schedR = scheduleRender;
+  scheduleRender = function(){ _schedR.apply(this, arguments); if (!phonesDone) setTimeout(cleanPhones, 0); };
+
   /* ---------- kliknięcia i zmiany ---------- */
   document.addEventListener("click", function(e){
     var b = e.target.closest("[data-act]"); if (!b || !ACC()) return;
     var act = b.dataset.act, id = b.dataset.id;
     switch (act){
+      case "inw-priv": if (window.INW_PRIVACY) window.INW_PRIVACY(); break;
       case "inw-pass": closeSheet(); if (window.INW_PASS) window.INW_PASS(); break;
       case "inw-full": b.disabled = true; b.textContent = "Wczytuję…"; window.INW_FULL(); break;
       case "inw-install": closeSheet(); doInstall(); break;

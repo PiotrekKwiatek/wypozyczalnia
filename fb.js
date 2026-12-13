@@ -2,8 +2,8 @@
 // role z listy maili (kolekcja roles), wspólna baza Firestore.
 // Hasła nie trafiają do bazy ani do kodu aplikacji: przechowuje je Firebase Authentication jako skróty (scrypt).
 import { initializeApp } from "./vendor/firebase-app.js";
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, updateProfile, signOut, reload } from "./vendor/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, query, where, orderBy, limit, onSnapshot, getDoc, getDocs, setDoc, updateDoc, deleteDoc, FieldPath, disableNetwork, enableNetwork } from "./vendor/firebase-firestore.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, updateProfile, signOut, reload, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "./vendor/firebase-auth.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, query, where, orderBy, limit, onSnapshot, getDoc, getDocFromCache, getDocs, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, disableNetwork, enableNetwork } from "./vendor/firebase-firestore.js";
 import CFG from "./config.js";
 
 const $ = s => document.querySelector(s);
@@ -11,7 +11,56 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp
 const gate = () => document.getElementById("inw-gate");
 const card = () => document.getElementById("inw-card");
 const nowISO = () => new Date().toISOString();
-const MIN_PASS = 8;
+// 13.12: hasła co najmniej 15 znaków (NIST SP 800-63B-4, 2025: tyle przy logowaniu samym hasłem), bez wymuszania cyfr i znaków
+// specjalnych. Obecne konta ustawiają nowe hasło przy następnym wejściu (users/<uid>.pwMin zapisuje, jakie minimum spełnia hasło).
+// To samo minimum ustaw w konsoli Firebase: Authentication → Settings → Password policy (tryb „Notify”).
+const MIN_PASS = 15;
+const pwLen = p => [...String(p || "")].length;
+const SEQS = ["0123456789", "1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm", "zaq12wsxcde34rfvbgt5", "1qaz2wsx3edc4rfv5tgb", "abcdefghij"];
+function pwProblem(pw, email){
+  const p = String(pw || ""), low = p.toLowerCase(), n = pwLen(p);
+  if (n < MIN_PASS) return `Hasło musi mieć co najmniej ${MIN_PASS} znaków (teraz ${n}). Najłatwiej ułożyć je z kilku słów, np. „zielony namiot nad jeziorem”.`;
+  if (new Set([...low]).size < 5) return "To hasło łatwo zgadnąć (powtarzają się te same znaki). Ułóż je z kilku słów.";
+  const local = String(email || "").toLowerCase().split("@")[0];
+  if (local.length >= 4 && low.replace(/[^a-z0-9ąćęłńóśźż]/g, "").includes(local.replace(/[^a-z0-9ąćęłńóśźż]/g, ""))) return "Hasło nie może zawierać Twojego adresu e-mail.";
+  // ciągi klawiszy i cyfr (także ich fragmenty od 4 znaków, np. „12345678”, „qwerty”) nie liczą się do długości
+  let rest = low;
+  for (const q0 of SEQS) for (const q of [q0, [...q0].reverse().join("")]) for (let n = q.length; n >= 4; n--) for (let i = 0; i + n <= q.length; i++) rest = rest.split(q.slice(i, i + n)).join("");
+  if (pwLen(rest) < 8) return "Hasło składa się głównie z ciągu klawiszy lub cyfr, łatwo je zgadnąć. Ułóż je z kilku słów.";
+  return "";
+}
+const pwOkKey = uid => "inwh-pwok:" + uid;
+
+/* ---------- ochrona danych osobowych (13.12) ----------
+   Wzór jak w dokumentach ZHP: współadministratorami są ZHP i chorągiew, a inspektor ochrony danych ZHP odpowiada pod rodo@zhp.pl.
+   Treść warto potwierdzić z chorągwią lub inspektorem. Zmiany wpisuj tutaj (jedno miejsce dla całej aplikacji). */
+const PRIV = {
+  admins:["Związek Harcerstwa Polskiego, ul. Marii Konopnickiej 6, 00-491 Warszawa, sekretariat@zhp.pl",
+          "Związek Harcerstwa Polskiego Chorągiew Dolnośląska, ul. Nowa 6, 50-082 Wrocław"],
+  unit:"Karkonoski Hufiec ZHP",
+  iod:"rodo@zhp.pl"
+};
+function privHTML(){
+  const li = a => `<ul>${a.map(x => `<li>${x}</li>`).join("")}</ul>`;
+  return `<div class="priv-txt">
+  <p><b>Kto odpowiada za dane.</b> Współadministratorami danych są:</p>${li(PRIV.admins.map(esc))}
+  <p>Wypożyczalnię prowadzi ${esc(PRIV.unit)}. W sprawach danych osobowych możesz pisać do inspektora ochrony danych: <a href="mailto:${esc(PRIV.iod)}">${esc(PRIV.iod)}</a>.</p>
+  <p><b>Jakie dane zbieramy.</b></p>${li([
+    "konto: imię i nazwisko, e-mail, rola w aplikacji i data ostatniego wejścia; hasło przechowuje Firebase (Google) wyłącznie jako zaszyfrowany skrót, nikt z hufca go nie widzi,",
+    "wnioski i wypożyczenia: osoba odpowiedzialna, e-mail, jednostka, rzeczy, terminy, cel i uwagi,",
+    "historia: kto i kiedy wykonał daną czynność w aplikacji."])}
+  <p>Nie zbieramy numerów telefonów. W uwagach i opisach nie wpisuj danych innych osób.</p>
+  <p><b>Po co.</b> Do prowadzenia wypożyczalni sprzętu hufca: spisu, wypożyczeń, zwrotów i rozliczenia sprzętu. Podstawą jest prawnie uzasadniony interes administratora, czyli dbałość o mienie ZHP (art. 6 ust. 1 lit. f RODO).</p>
+  <p><b>Kto widzi dane.</b> Tylko osoby z kontem w aplikacji, w zakresie swojej roli (drużynowy widzi wyłącznie swoje wnioski). Technicznie dane przetwarza w imieniu administratora Google (Firebase: logowanie i baza danych). Baza danych stoi w Warszawie, a dane logowania mogą być przetwarzane także poza Europejskim Obszarem Gospodarczym, na podstawie standardowych klauzul umownych i programu EU–US Data Privacy Framework. Stronę udostępnia GitHub (GitHub Pages), który nie przechowuje danych z aplikacji.</p>
+  <p><b>Jak długo.</b> Dane konta do jego usunięcia albo zakończenia korzystania z aplikacji. Wnioski, wypożyczenia i historia przez czas potrzebny do rozliczenia sprzętu, według zasad ustalonych przez komendę hufca.</p>
+  <p><b>Twoje prawa.</b> Możesz żądać dostępu do swoich danych, ich sprostowania, usunięcia lub ograniczenia przetwarzania oraz wnieść sprzeciw. Możesz też złożyć skargę do Prezesa Urzędu Ochrony Danych Osobowych (ul. Stawki 2, 00-193 Warszawa).</p>
+  <p><b>Czy muszę podać dane.</b> Nie, ale bez nich nie da się założyć konta ani wypożyczyć sprzętu. Dane nie służą do profilowania ani do decyzji podejmowanych automatycznie.</p>
+  <p><b>Pamięć urządzenia.</b> Aplikacja zapisuje w przeglądarce ostatnio użyty e-mail, szkic wniosku, koszyk, ustawienia i kopię danych do pracy bez internetu. Nie używa plików cookie do śledzenia ani reklam. Na wspólnym komputerze wyloguj się po pracy.</p>
+  </div>`;
+}
+const privDetails = label => `<details class="priv"><summary>${esc(label || "Ochrona danych osobowych")}</summary>${privHTML()}</details>`;
+window.INW_PRIV_DETAILS = privDetails;
+window.INW_PRIVACY = () => { if (typeof openSheet === "function") openSheet("Ochrona danych osobowych", `<div class="f">${privHTML()}</div>`, null, {noFocus:true}); };
 
 if (!CFG || !CFG.apiKey || String(CFG.apiKey).includes("WSTAW")){
   document.addEventListener("DOMContentLoaded", () => showCard(`<h1>Wypożyczalnia Hufca</h1><p class="err">Strona nie ma jeszcze ustawień bazy (plik config.js).</p>`));
@@ -142,9 +191,60 @@ const user = {
   }
 };
 
-/* ---------- zdjęcia ---------- */
-const blobs = new Map();
+/* ---------- zdjęcia ----------
+   13.12: listy pokazują małe miniatury (osobny dokument blobs/<id>_t, kilka kB) zamiast pełnych zdjęć (do ~250 kB każde),
+   więc rząd przedmiotów wczytuje się od razu. Zdjęcie raz pobrane bierzemy potem z pamięci telefonu (zdjęcia się nie zmieniają:
+   nowe zdjęcie = nowy identyfikator). Po wczytaniu podmieniamy wszystkie obrazki z tym zdjęciem, także te dorysowane w międzyczasie. */
+const blobs = new Map(), inflight = new Map();
+const TH = "_t", TH_MAX = 160;
 const toDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+const staffNow = () => !!ACC && (ACC.role === "admin" || ACC.role === "biuro");
+async function readBlob(key){
+  if (blobs.has(key)) return blobs.get(key);
+  if (inflight.has(key)) return inflight.get(key);
+  const p = (async () => {
+    const ref = doc(fs, P("blobs"), key);
+    let s = null;
+    try { s = await getDocFromCache(ref); } catch (_){ s = null; }
+    if (!s || !s.exists()) s = await getDoc(ref);
+    const d = s.exists() ? String((s.data() || {}).d || "") : "";
+    blobs.set(key, d);
+    return d;
+  })();
+  inflight.set(key, p);
+  try { return await p; } finally { inflight.delete(key); }
+}
+// miniatura z obrazka (Blob albo data URL): najdłuższy bok 160 px, JPEG
+async function shrink(src){
+  const url = typeof src === "string" ? src : URL.createObjectURL(src);
+  try {
+    const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height; if (!w || !h) return "";
+    const s = Math.min(1, TH_MAX / Math.max(w, h)), c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s));
+    c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.7);
+  } finally { if (typeof src !== "string") URL.revokeObjectURL(url); }
+}
+// stare zdjęcia nie mają miniatury: biuro/admin dorabia ją przy pierwszym wyświetleniu (po dwie naraz)
+const thQueue = [], thDone = new Set(); let thRunning = 0;
+function makeThumbLater(id, full){
+  if (!staffNow() || thDone.has(id)) return; thDone.add(id); thQueue.push([id, full]); pumpThumbs();
+}
+function pumpThumbs(){
+  while (thRunning < 2 && thQueue.length){
+    const [id, full] = thQueue.shift(); thRunning++;
+    shrink(full).then(t => { if (!t) return; blobs.set(id + TH, t); return setDoc(doc(fs, P("blobs"), id + TH), {d:t, at:nowISO(), by:U ? U.uid : ""}); })
+      .catch(e => console.warn("miniatura", id, e)).finally(() => { thRunning--; pumpThumbs(); });
+  }
+}
+async function thumbOf(id){
+  let t = ""; try { t = await readBlob(id + TH); } catch (_){}
+  if (t) return t;
+  const full = await readBlob(id);
+  if (full) makeThumbLater(id, full);
+  return full;
+}
 const assets = {
   upload:async b => {
     const d = await toDataURL(b);
@@ -152,16 +252,28 @@ const assets = {
     const r = doc(collection(fs, P("blobs")));
     await guard(() => W(setDoc(r, {d, at:nowISO(), by:U ? U.uid : ""})));
     blobs.set(r.id, d);
+    try { const t = await shrink(b); if (t){ blobs.set(r.id + TH, t); thDone.add(r.id); W(setDoc(doc(fs, P("blobs"), r.id + TH), {d:t, at:nowISO(), by:U ? U.uid : ""})); } } catch (e){ console.warn("miniatura", e); }
     return {id:r.id};
   },
-  delete:async id => { blobs.delete(id); try { await deleteDoc(doc(fs, P("blobs"), id)); } catch (_){} }
+  delete:async id => { blobs.delete(id); blobs.delete(id + TH); for (const k of [id, id + TH]){ try { await deleteDoc(doc(fs, P("blobs"), k)); } catch (_){} } }
 };
-window.INW_BLOB = id => blobs.get(id) || "";
+// small = miniatura do listy (gdy jej nie ma w pamięci, pełne zdjęcie, jeśli już jest)
+window.INW_BLOB = (id, small) => (small ? blobs.get(id + TH) || blobs.get(id) : blobs.get(id)) || "";
+const isSmall = img => img.classList.contains("thumb");
+function setSrc(id, small, d){
+  document.querySelectorAll("img[data-blob]").forEach(img => {
+    if (img.dataset.blob !== id || isSmall(img) !== small) return;
+    if (d){ if (img.getAttribute("src") !== d) img.src = d; img.classList.remove("no-blob"); }
+    else if (!img.getAttribute("src")) img.classList.add("no-blob");
+  });
+}
 async function fillImg(img){
-  const id = img.dataset.blob; if (!id || img.dataset.done) return;
-  img.dataset.done = "1";
-  if (!blobs.has(id)){ try { const s = await getDoc(doc(fs, P("blobs"), id)); blobs.set(id, s.exists() ? s.data().d : ""); } catch (_){ blobs.set(id, ""); } }
-  const d = blobs.get(id); if (d) img.src = d; else img.classList.add("no-blob");
+  const id = img.dataset.blob; if (!id) return;
+  const small = isSmall(img);
+  if (img.getAttribute("src") && !(small && !blobs.get(id + TH))) return;
+  let d = "";
+  try { d = small ? await thumbOf(id) : await readBlob(id); } catch (e){ console.warn("zdjęcie", id, e); return; }
+  setSrc(id, small, d);
 }
 new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes){ if (n.nodeType !== 1) continue; if (n.matches && n.matches("img[data-blob]")) fillImg(n); if (n.querySelectorAll) n.querySelectorAll("img[data-blob]").forEach(fillImg); } })
   .observe(document.documentElement, {childList:true, subtree:true});
@@ -192,11 +304,13 @@ function hideCard(){ const g = gate(); if (g) g.hidden = true; document.body.cla
 const head = `<div class="inw-mark" aria-hidden="true"></div><h1>Wypożyczalnia Hufca</h1>`;
 const msg = (t, err) => { const m = card() && card().querySelector(".inw-msg"); if (m){ m.textContent = t || ""; m.classList.toggle("err", !!err); } };
 const busy = (on, label) => { const b = card() && card().querySelector("button[type=submit]"); if (b){ b.disabled = on; if (label) b.dataset.l = b.dataset.l || b.textContent; b.textContent = on && label ? label : (b.dataset.l || b.textContent); } };
-function authErr(e){
+function authErr(e, ctx){
   const c = String((e && e.code) || "");
+  if (c.includes("password-does-not-meet") && ctx === "login") return `Twoje hasło jest krótsze, niż wymagają nowe zasady (co najmniej ${MIN_PASS} znaków). Ustaw nowe przez „Nie pamiętam hasła”.`;
+  if (c.includes("requires-recent-login")) return "Dla bezpieczeństwa wpisz jeszcze raz obecne hasło.";
   if (/invalid-credential|wrong-password|user-not-found|invalid-login/.test(c)) return "Zły e-mail albo hasło.";
   if (c.includes("email-already-in-use")) return "Konto z tym mailem już istnieje. Zaloguj się albo użyj „Nie pamiętam hasła”.";
-  if (c.includes("weak-password") || c.includes("password-does-not-meet")) return `Hasło jest za słabe. Użyj co najmniej ${MIN_PASS} znaków.`;
+  if (c.includes("weak-password") || c.includes("password-does-not-meet")) return `Hasło jest za krótkie. Użyj co najmniej ${MIN_PASS} znaków (najlepiej kilku słów).`;
   if (c.includes("invalid-email")) return "Sprawdź adres e-mail.";
   if (c.includes("too-many-requests")) return "Za dużo prób. Odczekaj kilka minut i spróbuj ponownie.";
   if (c.includes("network-request-failed")) return "Brak połączenia z internetem.";
@@ -204,7 +318,7 @@ function authErr(e){
   if (c.includes("operation-not-allowed")) return "Logowanie mailem i hasłem nie jest włączone w Firebase.";
   return `Coś poszło nie tak (${c || "błąd"}). Spróbuj ponownie.`;
 }
-const pwField = (id, label, hint, ac) => `<div class="field"><label for="${id}">${label}</label><div class="pw"><input id="${id}" type="password" autocomplete="${ac}" minlength="${MIN_PASS}" required><button type="button" class="pw-eye" data-pw="${id}" aria-label="Pokaż hasło">pokaż</button></div>${hint ? `<p class="hint">${hint}</p>` : ""}</div>`;
+const pwField = (id, label, hint, ac) => `<div class="field"><label for="${id}">${label}</label><div class="pw"><input id="${id}" type="password" autocomplete="${ac}"${ac === "new-password" ? ` minlength="${MIN_PASS}"` : ""} required><button type="button" class="pw-eye" data-pw="${id}" aria-label="Pokaż hasło">pokaż</button></div>${hint ? `<p class="hint">${hint}</p>` : ""}</div>`;
 const lastEmail = () => { try { return localStorage.getItem("inwh-email") || ""; } catch (_){ return ""; } };
 
 function screenLogin(note){
@@ -215,15 +329,17 @@ function screenLogin(note){
     <p class="inw-msg" role="alert"></p>
     <button type="submit" class="btn btn-primary">Zaloguj się</button>
   </form>
-  <div class="inw-links"><button type="button" class="lnk" data-go="register">Pierwszy raz? Załóż konto</button><button type="button" class="lnk" data-go="reset">Nie pamiętam hasła</button></div>`);
+  <div class="inw-links"><button type="button" class="lnk" data-go="register">Pierwszy raz? Załóż konto</button><button type="button" class="lnk" data-go="reset">Nie pamiętam hasła</button></div>
+  <div class="inw-privbox">${privDetails()}</div>`);
   $("#f-login").addEventListener("submit", async e => {
     e.preventDefault();
     const em = $("#l-mail").value.trim(), pw = $("#l-pass").value;
     if (!em || !pw){ msg("Wpisz e-mail i hasło.", true); return; }
     busy(true, "Loguję…"); msg("");
     try { localStorage.setItem("inwh-email", em); } catch (_){}
+    typedPw = {pw, email:em.toLowerCase()};
     try { await signInWithEmailAndPassword(auth, em, pw); }
-    catch (err){ busy(false); msg(authErr(err), true); }
+    catch (err){ typedPw = null; busy(false); msg(authErr(err, "login"), true); }
   });
 }
 function screenRegister(){
@@ -231,7 +347,8 @@ function screenRegister(){
   <form id="f-reg" class="inw-f" novalidate>
     <div class="field"><label for="r-name">Imię i nazwisko</label><input id="r-name" autocomplete="name" maxlength="60" required></div>
     <div class="field"><label for="r-mail">E-mail</label><input id="r-mail" type="email" autocomplete="username" inputmode="email" required value="${esc(lastEmail())}" placeholder="imie.nazwisko@zhp.net.pl"></div>
-    ${pwField("r-pass", "Hasło", `Co najmniej ${MIN_PASS} znaków. Nie używaj hasła do poczty ZHP.`, "new-password")}
+    ${pwField("r-pass", "Hasło", `Co najmniej ${MIN_PASS} znaków. Najłatwiej kilka słów, np. „zielony namiot nad jeziorem”. Nie używaj hasła do poczty ZHP.`, "new-password")}
+    <div class="hint inw-privbox">Zakładając konto, podajesz imię i nazwisko oraz e-mail. ${privDetails()}</div>
     <p class="inw-msg" role="alert"></p>
     <button type="submit" class="btn btn-primary">Załóż konto</button>
   </form>
@@ -241,12 +358,13 @@ function screenRegister(){
     const nm = $("#r-name").value.trim().replace(/\s+/g, " "), em = $("#r-mail").value.trim(), pw = $("#r-pass").value;
     if (nm.length < 3){ msg("Wpisz imię i nazwisko.", true); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){ msg("Sprawdź adres e-mail.", true); return; }
-    if (pw.length < MIN_PASS){ msg(`Hasło musi mieć co najmniej ${MIN_PASS} znaków.`, true); return; }
+    const pp = pwProblem(pw, em); if (pp){ msg(pp, true); return; }
     busy(true, "Zakładam konto…"); msg("");
     try { localStorage.setItem("inwh-email", em); } catch (_){}
     try {
       pendingName = nm;
       const cred = await createUserWithEmailAndPassword(auth, em, pw);
+      try { localStorage.setItem(pwOkKey(cred.user.uid), String(MIN_PASS)); } catch (_){}
       await updateProfile(cred.user, {displayName:nm});
       await sendEmailVerification(cred.user, {url:location.origin + location.pathname});
       screenVerify(cred.user, true);
@@ -270,6 +388,57 @@ function screenReset(){
   });
 }
 let pendingName = "";
+let typedPw = null, pwKnownOK = false; // hasło wpisane przy logowaniu w tej karcie (tylko w pamięci, do sprawdzenia długości i ponownego uwierzytelnienia)
+const markPw = u => { try { localStorage.setItem(pwOkKey(u.uid), String(MIN_PASS)); } catch (_){} setDoc(doc(fs, "users", u.uid), {pwMin:MIN_PASS, pwAt:nowISO()}, {merge:true}).catch(() => {}); };
+// Czy hasło spełnia obecne minimum? Wpisane przy logowaniu sprawdzamy od razu, a przy zapamiętanym logowaniu patrzymy na users/<uid>.pwMin.
+async function passOK(u){
+  const em = u.email.toLowerCase();
+  if (typedPw && typedPw.email === em){ if (pwLen(typedPw.pw) >= MIN_PASS){ typedPw = null; pwKnownOK = true; try { localStorage.setItem(pwOkKey(u.uid), String(MIN_PASS)); } catch (_){} return true; } return false; }
+  let loc = 0; try { loc = +localStorage.getItem(pwOkKey(u.uid)) || 0; } catch (_){}
+  if (loc >= MIN_PASS){ pwKnownOK = true; return true; }
+  try {
+    const sn = await getDoc(doc(fs, "users", u.uid));
+    if (sn.exists() && (+sn.data().pwMin || 0) >= MIN_PASS){ try { localStorage.setItem(pwOkKey(u.uid), String(MIN_PASS)); } catch (_){} return true; }
+    if (sn.metadata && sn.metadata.fromCache) return true; // bez zasięgu nie blokujemy pracy
+  } catch (_){ return true; }
+  return false;
+}
+async function changePass(cur, nw, nw2){
+  const u = auth.currentUser; if (!u) return "Zaloguj się ponownie.";
+  if (!cur) return "Wpisz obecne hasło.";
+  const pp = pwProblem(nw, u.email); if (pp) return pp;
+  if (nw !== nw2) return "Nowe hasła się różnią. Wpisz je jeszcze raz.";
+  if (nw === cur) return "Nowe hasło musi być inne niż obecne.";
+  try {
+    await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, cur));
+    await updatePassword(u, nw);
+  } catch (e){ const c = String((e && e.code) || ""); return /invalid-credential|wrong-password|invalid-login/.test(c) ? "Obecne hasło się nie zgadza." : authErr(e); }
+  typedPw = null; markPw(u);
+  return "";
+}
+const newPassFields = pre => `${pwField(pre + "-new", "Nowe hasło", `Co najmniej ${MIN_PASS} znaków. Najłatwiej kilka słów, np. „zielony namiot nad jeziorem”. Wielkie litery, cyfry i znaki nie są wymagane.`, "new-password")}${pwField(pre + "-new2", "Powtórz nowe hasło", "", "new-password")}`;
+function screenNewPass(u){
+  const known = typedPw && typedPw.email === u.email.toLowerCase();
+  showCard(`${head}<p class="inw-big">Ustaw nowe, dłuższe hasło</p>
+  <p>Hasła w Wypożyczalni mają teraz co najmniej ${MIN_PASS} znaków. Zmieniasz je raz, potem logujesz się nowym.</p>
+  <form id="f-np" class="inw-f" novalidate>
+    ${known ? "" : pwField("np-cur", "Obecne hasło", "", "current-password")}
+    ${newPassFields("np")}
+    <p class="inw-msg" role="alert"></p>
+    <button type="submit" class="btn btn-primary">Zapisz nowe hasło</button>
+  </form>
+  <div class="inw-links">${known ? "" : `<button type="button" class="lnk" id="np-forgot">Nie pamiętam obecnego hasła</button>`}<button type="button" class="lnk" id="np-out">Wyloguj</button></div>`);
+  $("#f-np").addEventListener("submit", async e => {
+    e.preventDefault(); busy(true, "Zapisuję…"); msg("");
+    const cur = known ? typedPw.pw : $("#np-cur").value;
+    const err = await changePass(cur, $("#np-new").value, $("#np-new2").value);
+    if (err){ busy(false); msg(err, true); return; }
+    enter(u);
+  });
+  const fg = $("#np-forgot");
+  if (fg) fg.onclick = async () => { try { await sendPasswordResetEmail(auth, u.email, {url:location.origin + location.pathname}); msg(`Wysłaliśmy link na ${u.email}. Ustaw przez niego nowe hasło (co najmniej ${MIN_PASS} znaków), a potem zaloguj się ponownie.`); } catch (err){ msg(authErr(err), true); } };
+  $("#np-out").onclick = () => signOut(auth);
+}
 function screenVerify(u, fresh){
   showCard(`${head}<p class="inw-big">Potwierdź adres e-mail</p>
   <p>${fresh ? "Konto założone. " : ""}Wysłaliśmy link na <b>${esc(u.email)}</b>. Kliknij go (sprawdź też folder Spam), a potem wróć tutaj.</p>
@@ -314,7 +483,7 @@ async function roleOf(u){
   if (s && s.exists()){ keepRole(em, s.data()); return s.data(); }
   // bez zasięgu: ostatnio sprawdzona rola z tego telefonu
   if (failed || (s && s.metadata && s.metadata.fromCache)){ const c = cachedRole(em); if (c) return c; if (failed || !navigator.onLine || netTest) return {offline:true}; }
-  try { const d = {role:"admin", name:u.displayName || "", addedAt:nowISO(), addedBy:u.uid, owner:true}; await setDoc(ref, d); keepRole(em, d); return d; } catch (_){}
+  // 13.12: rolę (także admina) nadaje wyłącznie admin w zakładce „Użytkownicy”; samonadawanie wyłączone w regułach
   keepRole(em, null);
   return null;
 }
@@ -335,10 +504,11 @@ async function enter(u){
     roleUnsub = onSnapshot(doc(fs, "roles", em), s => { if (s.exists()) location.reload(); }, () => {});
     return;
   }
+  if (!(await passOK(u))){ screenNewPass(u); return; }
   ACC = {uid:u.uid, email:em, name:u.displayName || r.name || em.split("@")[0], role:r.role};
   window.INW_ACCOUNT = ACC;
   document.body.classList.add("role-" + r.role);
-  setDoc(doc(fs, "users", u.uid), {name:ACC.name, email:em, seen:nowISO(), role:r.role}, {merge:true}).catch(() => {});
+  setDoc(doc(fs, "users", u.uid), {name:ACC.name, email:em, seen:nowISO(), role:r.role, ...(pwKnownOK ? {pwMin:MIN_PASS} : {})}, {merge:true}).catch(() => {});
   if (roleUnsub) roleUnsub();
   let first = true;
   roleUnsub = onSnapshot(doc(fs, "roles", em), s => { if (first){ first = false; return; } if (s.metadata && s.metadata.fromCache) return; const d = s.exists() ? s.data() : null; keepRole(em, d); if (!d || d.role !== ACC.role) location.reload(); }, () => location.reload());
@@ -349,7 +519,7 @@ async function enter(u){
   netUI();
 }
 onAuthStateChanged(auth, async u => {
-  if (!u){ if (started) location.reload(); else screenLogin(); return; }
+  if (!u){ typedPw = null; pwKnownOK = false; if (started) location.reload(); else screenLogin(); return; }
   U = u;
   if (u.displayName == null && pendingName){ try { await updateProfile(u, {displayName:pendingName}); } catch (_){} }
   if (!u.emailVerified){ try { await reload(u); } catch (_){} }
@@ -363,14 +533,33 @@ window.INW_ACCT = () => {
   if (!ACC || typeof openSheet !== "function") return;
   openSheet("Konto", `<div class="f">
     <div><p class="sheet-lead">${esc(ACC.name)}</p><p class="meta">${esc(ACC.email)} · rola: ${esc(ROLE_LBL[ACC.role] || ACC.role)}</p></div>
-    <p class="hint">Hasło trzyma Firebase (Google) w postaci zaszyfrowanego skrótu. Nikt z hufca go nie widzi, także admin.</p>
+    <p class="hint">Hasło trzyma Firebase (Google) w postaci zaszyfrowanego skrótu. Nikt z hufca go nie widzi, także admin. <button type="button" class="lnk" data-act="inw-priv">Ochrona danych osobowych</button></p>
     ${window.INW_INSTALL_HTML ? window.INW_INSTALL_HTML() : ""}
     <div class="form-actions"><button type="button" class="btn" data-act="inw-pass">Zmień hasło</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-act="inw-signout">Wyloguj</button></div>
   </div>`, null, {noFocus:true});
 };
-window.INW_PASS = async () => {
-  try { await sendPasswordResetEmail(auth, ACC.email, {url:location.origin + location.pathname}); if (typeof toast === "function") toast(`Wysłaliśmy link do zmiany hasła na ${ACC.email}.`); }
-  catch (e){ if (typeof toast === "function") toast(authErr(e), "err"); }
+window.INW_PASS = () => {
+  if (!ACC || typeof openSheet !== "function") return;
+  openSheet("Zmień hasło", `<form class="f inw-f" novalidate>
+    ${pwField("cp-cur", "Obecne hasło", "", "current-password")}
+    ${newPassFields("cp")}
+    <p class="inw-msg" role="alert"></p>
+    <div class="form-actions"><button type="button" class="btn btn-ghost" id="cp-mail">Nie pamiętam hasła</button><span class="spacer"></span><button type="submit" class="btn btn-primary">Zapisz nowe hasło</button></div>
+  </form>`, w => {
+    const f = w.querySelector("form"), m = w.querySelector(".inw-msg"), say = (t, err) => { m.textContent = t || ""; m.classList.toggle("err", !!err); };
+    f.addEventListener("submit", async e => {
+      e.preventDefault(); const sb = f.querySelector("button[type=submit]"); sb.disabled = true; say("Zapisuję…");
+      const err = await changePass(f.querySelector("#cp-cur").value, f.querySelector("#cp-new").value, f.querySelector("#cp-new2").value);
+      sb.disabled = false;
+      if (err){ say(err, true); return; }
+      if (typeof closeSheet === "function") closeSheet();
+      if (typeof toast === "function") toast("Zapisano nowe hasło.");
+    });
+    w.querySelector("#cp-mail").onclick = async () => {
+      try { await sendPasswordResetEmail(auth, ACC.email, {url:location.origin + location.pathname}); say(`Wysłaliśmy link do ustawienia nowego hasła na ${ACC.email}.`); }
+      catch (e){ say(authErr(e), true); }
+    };
+  }, {noFocus:true});
 };
 window.INW_SIGNOUT = async () => { try { await signOut(auth); } finally { location.reload(); } };
-window.INW_DB = {fs, doc, setDoc, deleteDoc, getDoc};
+window.INW_DB = {fs, doc, setDoc, deleteDoc, getDoc, deleteField};

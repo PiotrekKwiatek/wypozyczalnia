@@ -1,4 +1,8 @@
 rules_version = '2';
+// Wypożyczalnia Hufca: reguły dostępu do bazy (Firestore).
+// Wklejasz je w konsoli Firebase: Firestore Database → Rules → Publish. Ten plik jest dokładnie tym, co ma być w konsoli.
+// 13.12: bez samonadawania roli admina (pierwszy admin już jest), bez telefonów we wnioskach,
+//        konta i prośby o dostęp tylko z ustalonymi polami, historia tylko do dopisywania, miniatury zdjęć.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -8,10 +12,6 @@ service cloud.firestore {
     }
     function myEmail() {
       return request.auth.token.email.lower();
-    }
-    // Pierwszy admin (właściciel). Może sam nadać sobie rolę admina przy pierwszym logowaniu.
-    function isOwner() {
-      return signedIn() && myEmail() == "OWNER_EMAIL";
     }
     function hasRole() {
       return signedIn() && exists(/databases/$(database)/documents/roles/$(myEmail()));
@@ -26,23 +26,42 @@ service cloud.firestore {
       return !exists(/databases/$(database)/documents/config/access)
         || get(/databases/$(database)/documents/config/access).data.get("biuroAddItems", true) == true;
     }
+    function shortText(d, f, n) { return !(f in d) || (d[f] is string && d[f].size() <= n); }
+    // telefonów nie zbieramy (13.12): nowy wniosek nie może ich mieć, a zmiana nie może ich dopisać
+    function noPhoneNew() { return !("phone" in request.resource.data); }
+    function noPhoneAdded() { return !request.resource.data.diff(resource.data).addedKeys().hasAny(["phone"]); }
+    // historia: wolno tylko dopisywać wpisy (zmieniać i kasować stare może tylko admin, usuwając cały dzień)
+    function logShape() { return request.resource.data.keys().hasOnly(["day", "ev"]); }
+    function logAppendOnly() {
+      return request.resource.data.ev.diff(resource.data.get("ev", {})).changedKeys().size() == 0
+        && request.resource.data.ev.diff(resource.data.get("ev", {})).removedKeys().size() == 0;
+    }
+    function blobShape() {
+      return request.resource.data.keys().hasOnly(["d", "at", "by"]) && request.resource.data.d is string;
+    }
 
     // ---- lista dostępu: zmienia tylko admin ----
     match /roles/{email} {
       allow read: if signedIn() && (email == myEmail() || isAdmin());
-      allow create: if isAdmin() || (isOwner() && email == myEmail() && request.resource.data.role == "admin");
-      allow update, delete: if isAdmin();
+      allow create, update, delete: if isAdmin();
     }
     // prośby o dostęp: każdy tylko swoją
     match /access/{uid} {
       allow read: if signedIn() && (uid == request.auth.uid || isAdmin());
-      allow create, update: if signedIn() && uid == request.auth.uid && request.resource.data.email == myEmail();
+      allow create, update: if signedIn() && uid == request.auth.uid
+        && request.resource.data.email == myEmail()
+        && request.resource.data.keys().hasOnly(["uid", "email", "name", "unit", "at"])
+        && shortText(request.resource.data, "name", 80) && shortText(request.resource.data, "unit", 80);
       allow delete: if isAdmin() || (signedIn() && uid == request.auth.uid);
     }
-    // imiona i ostatnie logowanie
+    // imię, mail, ostatnie wejście i to, jakie minimum długości spełnia hasło (pwMin)
     match /users/{uid} {
       allow read: if isStaff() || (signedIn() && uid == request.auth.uid);
-      allow write: if signedIn() && uid == request.auth.uid;
+      allow create, update: if signedIn() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(["name", "email", "seen", "role", "pwMin", "pwAt"])
+        && (!("email" in request.resource.data) || request.resource.data.email == myEmail())
+        && shortText(request.resource.data, "name", 80);
+      allow delete: if isAdmin();
     }
 
     // ---- katalog dla drużynowych (bez wypożyczeń, planów i usterek) ----
@@ -50,9 +69,10 @@ service cloud.firestore {
       allow read: if isMember();
       allow write: if isStaff();
     }
+    // zdjęcia (blobs/<id>) i ich miniatury (blobs/<id>_t)
     match /blobs/{id} {
       allow read: if isMember();
-      allow create, update: if isStaff();
+      allow create, update: if isStaff() && blobShape();
       allow delete: if isAdmin();
     }
 
@@ -68,7 +88,12 @@ service cloud.firestore {
     match /loans/{id} { allow read, write: if isStaff(); }
     match /issues/{id} { allow read, write: if isStaff(); }
     match /plans/{id} { allow read, write: if isStaff(); }
-    match /log/{id} { allow read, write: if isStaff(); }
+    match /log/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff() && logShape();
+      allow update: if isStaff() && logShape() && logAppendOnly();
+      allow delete: if isAdmin();
+    }
     match /config/{id} {
       allow read: if isMember();
       allow write: if isAdmin() || (id == "backup" && isStaff());
@@ -77,10 +102,10 @@ service cloud.firestore {
     // ---- wnioski: drużynowy widzi i anuluje tylko swoje ----
     match /requests/{id} {
       allow read: if isStaff() || (isMember() && resource.data.uid == request.auth.uid);
-      allow create: if isMember()
+      allow create: if isMember() && noPhoneNew()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.status == "nowy";
-      allow update: if isStaff()
+      allow update: if (isStaff() && noPhoneAdded())
         || (isMember()
             && resource.data.uid == request.auth.uid
             && resource.data.status == "nowy"
@@ -100,7 +125,7 @@ service cloud.firestore {
     }
     match /test_blobs/{id} {
       allow read: if isMember();
-      allow create, update: if isStaff();
+      allow create, update: if isStaff() && blobShape();
       allow delete: if isAdmin();
     }
 
@@ -116,7 +141,12 @@ service cloud.firestore {
     match /test_loans/{id} { allow read, write: if isStaff(); }
     match /test_issues/{id} { allow read, write: if isStaff(); }
     match /test_plans/{id} { allow read, write: if isStaff(); }
-    match /test_log/{id} { allow read, write: if isStaff(); }
+    match /test_log/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff() && logShape();
+      allow update: if isStaff() && logShape() && logAppendOnly();
+      allow delete: if isAdmin();
+    }
     match /test_config/{id} {
       allow read: if isMember();
       allow write: if isAdmin() || (id == "backup" && isStaff());
@@ -126,10 +156,10 @@ service cloud.firestore {
     match /test_requests/{id} {
       allow read: if isStaff() || (isMember() && resource.data.uid == request.auth.uid);
       // admin może przenieść tu cudze wnioski (kopia danych testowych)
-      allow create: if isAdmin() || isMember()
+      allow create: if noPhoneNew() && (isAdmin() || isMember()
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.status == "nowy";
-      allow update: if isStaff()
+        && request.resource.data.status == "nowy");
+      allow update: if (isStaff() && noPhoneAdded())
         || (isMember()
             && resource.data.uid == request.auth.uid
             && resource.data.status == "nowy"

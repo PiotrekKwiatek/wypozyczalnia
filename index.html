@@ -18,6 +18,16 @@ body.is-test #inw-gate{top:30px}
 #inw-gate-msg{min-height:1.3em;font-size:14px;color:var(--ink-2)}
 #inw-gate-msg.err{color:var(--late)}
 body.gated{overflow:hidden}
+/* 13.12: klauzula o danych osobowych (rozwijana) i przewijanie karty logowania, gdy jest dłuższa niż ekran */
+#inw-gate{overflow-y:auto;place-items:start center}
+#inw-gate .inw-card{margin-block:auto}
+.inw-privbox{text-align:left;font-size:13px;color:var(--ink-3)}
+details.priv summary{cursor:pointer;color:var(--lent);font:500 14px var(--f-body);text-decoration:underline;text-underline-offset:3px;padding:6px 0}
+details.priv[open] summary{margin-bottom:4px}
+.priv-txt{display:grid;gap:6px;text-align:left;font-size:13px;line-height:1.45;color:var(--ink-2)}
+.priv-txt p,.inw-card .priv-txt p{margin:0;font-size:13px;line-height:1.45;color:var(--ink-2)}
+.priv-txt ul{margin:0;padding-left:18px}
+.f > .priv-txt, .f > .priv-txt p{font-size:14px}
 .acct-btn{font:600 13px var(--f-body);letter-spacing:.02em}
 img.no-blob{visibility:hidden}
 </style>
@@ -148,7 +158,7 @@ window.__inwReady = new Promise(function(r){ window.__inwResolve = r; });
 window.claude = {use: function(n){ return window.__inwReady.then(function(a){ return a[n] || null; }); }};
 window.INW_BLOB = window.INW_BLOB || function(){ return ""; };
 </script>
-<script type="module" src="./fb.js?v=20261210-test"></script>
+<script type="module" src="./fb.js?v=20261213-rodo"></script>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icons/favicon.png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
@@ -953,7 +963,9 @@ function reqOf(x){ const rs = S.requests || [], id = x.reqId || x.requestId; let
 function reqBy(x){ return x.reqBy || reqWho(reqOf(x)); }
 function respNote(x){ const b = reqBy(x); return b && x.to && norm(x.to) !== norm(b) ? `osoba odpowiedzialna: ${x.to}` : ""; }
 function fromWho(x){ return x.fromUser ? uidSpan(x.fromUser, x.from || "ktoś", true) : esc(x.from); }
-function thumb(e, kind){ return (e && e.photo) ? `<img class="thumb" src="${esc(INW_BLOB(e.photo))}" data-blob="${esc(e.photo)}" alt="" loading="lazy">` : `<span class="thumb ph">${IC[kind]}</span>`; }
+// 13.12: src tylko, gdy zdjęcie jest już w pamięci (puste src to „zepsuty” obrazek); resztę dociąga fb.js
+function blobSrc(id, small){ const d = INW_BLOB(id, small); return d ? ` src="${esc(d)}"` : ""; }
+function thumb(e, kind){ return (e && e.photo) ? `<img class="thumb"${blobSrc(e.photo, 1)} data-blob="${esc(e.photo)}" alt="">` : `<span class="thumb ph">${IC[kind]}</span>`; }
 async function retry(fn){ try { return await fn(); } catch (e){ if (e && e.code === "unavailable"){ await new Promise(r => setTimeout(r, 400 + Math.random() * 600)); return await fn(); } throw e; } }
 const scriptP = {};
 function loadScript(src){
@@ -1150,7 +1162,7 @@ function viewRoom(r){
 function viewBox(b){
   const r = S.rooms.get(b.roomId), its = itemsInBox(b.id);
   return `${crumbs(r ? [[r.name, "#" + r.id]] : [])}
-  ${b.photo ? `<img class="photo" src="${esc(INW_BLOB(b.photo))}" data-blob="${esc(b.photo)}" alt="Zdjęcie: ${esc(b.name)}">` : ""}
+  ${b.photo ? `<img class="photo"${blobSrc(b.photo)} data-blob="${esc(b.photo)}" alt="Zdjęcie: ${esc(b.name)}">` : ""}
   <div class="head"><div class="head-text"><div class="eyebrow">${esc(boxKind(b))} · ${esc(r ? r.name : "bez pomieszczenia")}</div><h1>${esc(b.name)}</h1>${b.place ? `<p class="lead">Gdzie stoi: ${esc(b.place)}</p>` : ""}${b.note ? `<p class="lead">${esc(b.note)}</p>` : ""}</div>${qrThumb(b.id)}</div>
   ${arr(b.codes).length ? `<dl class="facts">${codesRow(b)}</dl>` : ""}
   ${entActions("box", b.id)}
@@ -1235,7 +1247,7 @@ function viewItem(i){
   const parts = normParts(i.parts), q = qtyOf(i);
   const where = `${r ? `<a href="#${r.id}">${esc(r.name)}</a>` : "—"}${b ? ` › <a href="#${b.id}">${esc(b.name)}</a>${b.place ? ` <span class="opt">(${esc(b.place)})</span>` : ""}` : (r ? ` <span class="opt">· luzem</span>` : "")}`;
   return `${crumbs(cr)}
-  ${i.photo ? `<img class="photo" src="${esc(INW_BLOB(i.photo))}" data-blob="${esc(i.photo)}" alt="Zdjęcie: ${esc(i.name)}">` : ""}
+  ${i.photo ? `<img class="photo"${blobSrc(i.photo)} data-blob="${esc(i.photo)}" alt="Zdjęcie: ${esc(i.name)}">` : ""}
   <div class="head"><div class="head-text"><div class="eyebrow">Przedmiot${q !== 1 ? ` · ${q} szt.` : ""}</div><h1>${esc(i.name)}</h1>${labelChip(i)}</div>${qrThumb(i.id)}</div>
   ${statusPanel(i)}
   ${resvPanel(i)}
@@ -1605,14 +1617,14 @@ const radio = (name, value, label, checked) => `<input type="radio" name="${name
 
 /* ---------- photos ---------- */
 function photoField(cur){
-  return `<div class="field"><span class="flabel">Zdjęcie <span class="opt">(opcjonalnie)</span></span><div class="photo-field"><img id="f-prev" class="photo-prev" alt=""${cur ? ` src="${esc(INW_BLOB(cur))}" data-blob="${esc(cur)}"` : " hidden"}><div class="photo-btns"><label class="btn" for="f-photo">${IC.camera}<span>${cur ? "Zmień zdjęcie" : "Dodaj zdjęcie"}</span></label><button type="button" class="btn btn-ghost btn-danger" id="f-photo-rm"${cur ? "" : " hidden"}>Usuń zdjęcie</button></div><input id="f-photo" class="vh" type="file" accept="image/*"></div></div>`;
+  return `<div class="field"><span class="flabel">Zdjęcie <span class="opt">(opcjonalnie)</span></span><div class="photo-field"><img id="f-prev" class="photo-prev" alt=""${cur ? `${blobSrc(cur)} data-blob="${esc(cur)}"` : " hidden"}><div class="photo-btns"><label class="btn" for="f-photo">${IC.camera}<span>${cur ? "Zmień zdjęcie" : "Dodaj zdjęcie"}</span></label><button type="button" class="btn btn-ghost btn-danger" id="f-photo-rm"${cur ? "" : " hidden"}>Usuń zdjęcie</button></div><input id="f-photo" class="vh" type="file" accept="image/*"></div></div>`;
 }
 function mountPhoto(w, cur){
   const st = {cur:cur || null, file:null, removed:false};
   const inp = $("#f-photo", w), prev = $("#f-prev", w), rm = $("#f-photo-rm", w);
   if (!inp) return st;
-  inp.addEventListener("change", () => { const f = inp.files && inp.files[0]; if (!f) return; st.file = f; st.removed = false; prev.src = URL.createObjectURL(f); prev.hidden = false; rm.hidden = false; });
-  rm.addEventListener("click", () => { st.file = null; st.removed = true; prev.hidden = true; prev.removeAttribute("src"); rm.hidden = true; inp.value = ""; });
+  inp.addEventListener("change", () => { const f = inp.files && inp.files[0]; if (!f) return; st.file = f; st.removed = false; prev.removeAttribute("data-blob"); prev.src = URL.createObjectURL(f); prev.hidden = false; rm.hidden = false; });
+  rm.addEventListener("click", () => { st.file = null; st.removed = true; prev.hidden = true; prev.removeAttribute("data-blob"); prev.removeAttribute("src"); rm.hidden = true; inp.value = ""; });
   return st;
 }
 async function compressImage(file, max = 1000){
@@ -1998,6 +2010,7 @@ function openLend(list, opt = {}){
     </div>
     <p class="warn-box" id="ld-overdue" hidden></p>
     <div class="field"><label for="ld-mail">E-mail <span class="opt">(do przypomnienia o zwrocie)</span></label><input id="ld-mail" type="email" inputmode="email" maxlength="120" autocomplete="off" placeholder="imie.nazwisko@zhp.pl" value="${esc(src.email || "")}"></div>
+    ${window.INW_PRIV_DETAILS ? `<div class="hint inw-privbox">Dane osoby wypożyczającej zapisują się w aplikacji. ${window.INW_PRIV_DETAILS("Ochrona danych osobowych (pokaż na prośbę)")}</div>` : ""}
     <div class="field"><label for="ld-purpose">Cel</label><input id="ld-purpose" maxlength="120" list="dl-purpose" autocomplete="off" placeholder="np. biwak, zbiórka, HALiZ" value="${esc(src.purpose || "")}"><datalist id="dl-purpose">${purposes.map(p => `<option value="${esc(p)}">`).join("")}</datalist></div>
     ${fixed ? "" : `<fieldset class="field fs"><legend class="flabel">Kiedy</legend><div class="tri">${radio("ldm", "now", "Wydaję teraz", st.mode === "now")}${radio("ldm", "plan", "Zaplanuj na później", st.mode === "plan")}</div></fieldset>`}
     <div class="field" id="ld-pick-f"${st.mode === "plan" ? "" : " hidden"}><label for="ld-pick">Odbiór <span class="opt">(od tego dnia rzecz jest używana)</span></label><input id="ld-pick" type="date" min="${today}" value="${esc(src.pickup && src.pickup >= today ? src.pickup : "")}"></div>
@@ -2368,7 +2381,7 @@ function reqCard(r){
   const st = r.status || "nowy", cls = {nowy:"warn", zaplanowany:"lent", wydany:"ok", czesciowo:"lent", zwrocony:"mute", odrzucony:"mute"}[st] || "mute";
   const stTxt = {czesciowo:"częściowo zwrócony", zwrocony:"zwrócony"}[st] || st;
   return `<section class="grp">
-    <div class="grp-head"><div class="grp-who"><div class="who-big">${esc(reqWho(r) || "bez nazwiska")}</div><p class="meta">${[r.personal ? PERSONAL : r.unit, reqResp(r) && norm(reqResp(r)) !== norm(reqWho(r)) ? `osoba odpowiedzialna: ${reqResp(r)}` : "", r.email, r.phone].filter(Boolean).map(esc).join(" · ")}</p></div><span class="chip ${cls}">${esc(stTxt)}</span></div>
+    <div class="grp-head"><div class="grp-who"><div class="who-big">${esc(reqWho(r) || "bez nazwiska")}</div><p class="meta">${[r.personal ? PERSONAL : r.unit, reqResp(r) && norm(reqResp(r)) !== norm(reqWho(r)) ? `osoba odpowiedzialna: ${reqResp(r)}` : "", r.email].filter(Boolean).map(esc).join(" · ")}</p></div><span class="chip ${cls}">${esc(stTxt)}</span></div>
     ${Array.isArray(r.items) && r.items.length ? `<ul class="req-items">${r.items.map(x => { const i = S.items.get(x.itemId), av = i ? avail(i) : 0, q = +x.qty || 1; return `<li><span>${esc((i && i.name) || x.itemName || "?")}${q > 1 ? ` <span class="qty">×${q}</span>` : ""}</span>${i ? `<span class="${av >= q ? "t-ok" : "t-late"}">${av >= q ? "dostępne teraz" : av > 0 ? `teraz wolne ${av}` : "teraz niedostępne"}</span>` : `<span class="t-late">nie ma w spisie</span>`}</li>`; }).join("")}</ul>` : `<div class="req-what">${esc(r.what || "—")}</div>`}
     <p class="meta">${[(r.from || r.to) ? `termin wypożyczenia ${rangeTxt(r.from, r.to)}` : "", r.purpose ? `cel: ${r.purpose}` : "", r.at ? `wysłany ${fmtDate(r.at)}` : "", r.plannedBy ? `przyjęty przez: ${r.plannedBy}` : "", r.issuedBy ? `wydany przez: ${r.issuedBy}` : ""].filter(Boolean).map(esc).join(" · ")}</p>
     ${r.note ? `<p class="meta">Uwagi: ${esc(r.note)}</p>` : ""}${r.reason ? `<p class="meta">Powód odrzucenia: ${esc(r.reason)}</p>` : ""}
@@ -2402,7 +2415,7 @@ function reqDel(id){
   openSheet("Usunąć wniosek?", `<div class="f"><p class="lead">Wniosek „${esc(reqWho(r))}” zniknie z listy${r.source === "app" ? " i z „Moich wniosków” drużynowego. Zaplanowane wydanie i wypożyczenia z tego wniosku zostają." : ". Jeśli ten sam plik z Forms wczytasz ponownie, wniosek wróci."}</p><div class="form-actions"><button type="button" class="btn" data-act="close-sheet">Anuluj</button><button type="button" class="btn btn-danger-solid" data-act="req-del-do" data-id="${id}">Usuń</button></div></div>`, null, {noFocus:true});
 }
 function reqHelp(){
-  const qs = [["Jednostka", "Wybór; wklej listę jednostek przyciskiem poniżej"], ["Imię i nazwisko osoby odpowiedzialnej", "Tekst"], ["E-mail", "Tekst, ograniczenie: adres e-mail"], ["Telefon", "Tekst"], ["Co chcesz wypożyczyć i ile sztuk?", "Tekst, długa odpowiedź"], ["Data odbioru", "Data"], ["Data zwrotu", "Data"], ["Cel", "Tekst, np. biwak, zbiórka"], ["Uwagi", "Tekst, długa odpowiedź, nieobowiązkowe"]];
+  const qs = [["Jednostka", "Wybór; wklej listę jednostek przyciskiem poniżej"], ["Imię i nazwisko osoby odpowiedzialnej", "Tekst"], ["E-mail", "Tekst, ograniczenie: adres e-mail"], ["Co chcesz wypożyczyć i ile sztuk?", "Tekst, długa odpowiedź"], ["Data odbioru", "Data"], ["Data zwrotu", "Data"], ["Cel", "Tekst, np. biwak, zbiórka"], ["Uwagi", "Tekst, długa odpowiedź, nieobowiązkowe"]];
   openSheet("Formularz wniosku w Forms", `<div class="f"><p class="lead">Załóż w Microsoft Forms formularz z tymi pytaniami. Aplikacja rozpozna je po nazwach kolumn w pliku z odpowiedziami.</p><ol class="steps">${qs.map(([q, t]) => `<li><span><b>${esc(q)}</b><br><span class="hint">${esc(t)}</span></span></li>`).join("")}</ol><div class="actions"><button type="button" class="btn" data-act="copy-units">Kopiuj listę jednostek</button></div><p class="hint">W pytaniu „Jednostka” wklej skopiowaną listę w pierwszą opcję: Forms sam rozbije ją na osobne odpowiedzi.</p></div>`, null, {noFocus:true});
 }
 async function readSheetRows(file){
@@ -2437,7 +2450,6 @@ async function importRequests(file){
     ["what", [h => h.includes("co chcesz") || h.includes("sprzet") || h.includes("rzeczy") || (h.includes("wypozycz") && !h.includes("data"))]],
     ["unit", [h => h.includes("jednostk") || h.includes("druzyn") || h.includes("gromad")]],
     ["name", [h => h.includes("imie") || h.includes("nazwisk") || h.includes("osoba odpow"), h => h === "nazwa" || h === "name"]],
-    ["phone", [h => h.includes("telefon") || h.startsWith("tel")]],
     ["from", [h => h.includes("odbior") || h.includes("od kiedy") || h.includes("data od") || h.includes("poczatek")]],
     ["to", [h => h.includes("zwrot") || h.includes("do kiedy") || h.includes("data do") || h.includes("koniec")]],
     ["purpose", [h => h === "cel" || h.startsWith("cel ") || h.includes("cel wypozycz")]],
@@ -2452,7 +2464,7 @@ async function importRequests(file){
       const fid = g("id").replace(/\D/g, ""), id = "f" + (fid || hashStr(g("at") + "|" + g("name") + "|" + g("what")));
       if (have.has(id)){ skipped++; continue; }
       const atDay = parseDay(g("at"));
-      await retry(() => S.db.doc("requests/" + id).set({source:"forms", formId:fid || null, at:atDay ? new Date(atDay + "T12:00:00").toISOString() : t, unit:g("unit"), name:g("name"), email:g("email"), phone:g("phone"), what:g("what"), from:parseDay(g("from")) || null, to:parseDay(g("to")) || null, purpose:g("purpose"), note:g("note"), status:"nowy", createdAt:t, createdBy:S.me.id}));
+      await retry(() => S.db.doc("requests/" + id).set({source:"forms", formId:fid || null, at:atDay ? new Date(atDay + "T12:00:00").toISOString() : t, unit:g("unit"), name:g("name"), email:g("email"), what:g("what"), from:parseDay(g("from")) || null, to:parseDay(g("to")) || null, purpose:g("purpose"), note:g("note"), status:"nowy", createdAt:t, createdBy:S.me.id}));
       have.add(id); added++;
     }
   } catch (e){ handleErr(e); return; }
@@ -2555,7 +2567,7 @@ function unitsForm(){
     });
   }, {noFocus:true});
 }
-function photoSheet(id){ openSheet("Zdjęcie", `<img class="photo" style="max-height:70vh;object-fit:contain" src="${esc(INW_BLOB(id))}" data-blob="${esc(id)}" alt="Zdjęcie">`, null, {noFocus:true}); }
+function photoSheet(id){ openSheet("Zdjęcie", `<img class="photo" style="max-height:70vh;object-fit:contain"${blobSrc(id)} data-blob="${esc(id)}" alt="Zdjęcie">`, null, {noFocus:true}); }
 function copyText(txt, el){
   const fail = () => { if (el){ if (el.select) el.select(); else { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } } toast("Zaznaczyłem tekst. Skopiuj go ręcznie (Ctrl+C)."); };
   try { navigator.clipboard.writeText(txt).then(() => toast("Skopiowano."), fail); } catch (_){ fail(); }
@@ -2993,7 +3005,7 @@ async function backupXlsx(){
     add("Wypożyczenia", ["Przedmiot", "Kod", "Sztuk", "Jednostka", "Osoba", "E-mail", "Cel", "Wydano", "Używane do", "Zwrot do", "Status", "Zwrócono", "Oddał(a)", "Wydano bez", "Uwagi", "Uwagi do zwrotu"], S.loans.map(l => [loanName(l), l.itemId, lq(l), unitTxt(l), l.to || "", l.email || "", l.purpose || "", dt(l.out), l.useTo || "", l.due || "", l.open ? (isLate(l) ? "po terminie" : "wypożyczone") : "zwrócone", dt(l.back), l.returnedBy || "", partsTxt(l.partsMissing), l.note || "", l.backNote || ""]), [28, 9, 7, 22, 22, 24, 16, 16, 11, 11, 13, 16, 18, 20, 24, 30]);
     add("Usterki", ["Przedmiot", "Kod", "Opis", "Rodzaj", "Status", "Zgłoszono", "Od kogo", "Załatwiono"], S.issues.map(x => [x.itemName || "", x.itemId, x.text || "", ({broken:"usterka", missing:"brak", move:"do przeniesienia"})[x.kind] || x.kind || "", x.open ? "otwarta" : (({moved:"przeniesione", stay:"zostaje na nowym miejscu", fixed:"załatwiona", writeoff:"spisane ze stanu"})[x.resolution] || x.resolution || "załatwiona"), dt(x.at), x.from || "", dt(x.resolvedAt)]), [28, 9, 40, 10, 12, 16, 20, 16]);
     add("Zaplanowane", ["Odbiór", "Jednostka", "Osoba", "E-mail", "Cel", "Rzeczy", "Używane do", "Zwrot do", "Uwagi"], S.plans.map(p => [p.pickup || "", unitTxt(p), p.to || "", p.email || "", p.purpose || "", (p.items || []).map(x => `${(S.items.get(x.itemId) || {}).name || x.itemName}${(+x.qty || 1) > 1 ? ` ×${x.qty}` : ""}`).join("; "), p.useTo || "", p.due || "", p.note || ""]), [11, 22, 22, 24, 16, 50, 11, 11, 24]);
-    if (FEAT_REQ) add("Wnioski", ["Wysłany", "Status", "Jednostka", "Osoba", "E-mail", "Telefon", "Co", "Od", "Do", "Cel", "Uwagi"], S.requests.map(r => [dt(r.at), r.status || "nowy", r.unit || "", r.name || "", r.email || "", r.phone || "", r.what || "", r.from || "", r.to || "", r.purpose || "", r.note || ""]), [16, 12, 22, 22, 24, 14, 40, 11, 11, 16, 24]);
+    if (FEAT_REQ) add("Wnioski", ["Wysłany", "Status", "Jednostka", "Osoba", "E-mail", "Co", "Od", "Do", "Cel", "Uwagi"], S.requests.map(r => [dt(r.at), r.status || "nowy", r.unit || "", r.name || "", r.email || "", r.what || "", r.from || "", r.to || "", r.purpose || "", r.note || ""]), [16, 12, 22, 22, 24, 40, 11, 11, 16, 24]);
     add("Archiwum", ["Kod", "Nazwa", "Sztuk", "Było w", "Powód", "Notatka", "Spisano"], arch.map(i => [i.id, i.name, qtyOf(i), placeTxt(i.roomId, i.boxId), ARCH_LBL(i.archiveReason), i.archiveNote || "", dt(i.archivedAt)]), [9, 30, 7, 30, 20, 30, 16]);
     add("Dziennik", ["Kiedy", "Kto", "Rodzaj", "Co", "Szczegóły", "Jednostka"], S.log.map(g => [dt(g.at), g.who || "", LOG_LBL(g.k), g.txt || "", g.d || "", g.unit || ""]), [16, 20, 16, 40, 70, 22]);
     const out = X.write(wb, {bookType:"xlsx", type:"array"});
@@ -3350,7 +3362,7 @@ async function boot(){
 }
 boot();
 </script>
-<script src="./prod.js?v=20261210-kategorie"></script>
+<script src="./prod.js?v=20261213-rodo"></script>
 <script>if ("serviceWorker" in navigator) addEventListener("load", function(){ navigator.serviceWorker.register("./sw.js").catch(function(e){ console.warn("sw", e); }); });</script>
 
 </body></html>
