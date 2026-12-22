@@ -28,10 +28,11 @@
   function rowHTML(r){
     const km = (k, lab) => `<div class="field"><label>${lab}<input data-r="${k}" type="number" inputmode="numeric" min="0" max="9999999" value="${esc(r[k] ?? "")}"></label></div>`;
     return `<div class="car-row">
-      <div class="car-row-h"><b data-r="no"></b><button type="button" class="btn btn-sm btn-ghost btn-danger" data-r="rm">Usuń odcinek</button></div>
+      <div class="car-row-h"><b data-r="no"></b><button type="button" class="btn btn-sm btn-ghost btn-danger" data-r="rm">Usuń przejazd</button></div>
+      <div class="field" data-r="d-f" hidden><label>Data przejazdu<input data-r="d" type="date" value="${esc(r.d || "")}"></label></div>
       <div class="field"><label>Skąd – dokąd<input data-r="route" maxlength="120" placeholder="np. Jelenia Góra – Piechowice" value="${esc(r.route || "")}"></label></div>
       <div class="grid2">${km("km1", "Licznik przy wyjeździe")}${km("km2", "Licznik po dojechaniu")}</div>
-      <div class="field"><label>Inny kierowca na tym odcinku<input data-r="drv" maxlength="80" list="dl-car-people" autocomplete="off" placeholder="puste = kierowca z karty" value="${esc(r.drv || "")}"></label></div>
+      <div class="field"><label>Inny kierowca tego przejazdu<input data-r="drv" maxlength="80" list="dl-car-people" autocomplete="off" placeholder="puste = kierowca z karty" value="${esc(r.drv || "")}"></label></div>
       <p class="hint" data-r="info" aria-live="polite"></p></div>`;
   }
   function fieldsHTML(t){
@@ -41,7 +42,7 @@
       <datalist id="dl-car-people">${peopleList().map(p => `<option value="${esc(p)}">`).join("")}</datalist>
       <div class="grid2">${f("d1", "Data wyjazdu", "date")}${f("t1", "Godzina (opcjonalnie)", "time")}${f("d2", "Data powrotu", "date")}${f("t2", "Godzina (opcjonalnie)", "time")}</div>
       <div class="car-rows">${t.rows.map(rowHTML).join("")}</div>
-      <div><button type="button" class="btn btn-sm" data-c="add">${IC.plus}<span>Dodaj odcinek trasy</span></button></div>
+      <div><button type="button" class="btn btn-sm" data-c="add">${IC.plus}<span>Dodaj kolejny przejazd</span></button></div>
       <p class="hint" data-c="sum" aria-live="polite"></p>`;
   }
   const cval = (box, k) => box.querySelector(`[data-c="${k}"]`).value.trim();
@@ -49,14 +50,17 @@
   function mount(box, itemId, skip){
     const wrap = box.querySelector(".car-rows");
     const upd = () => {
-      const rows = [...wrap.children];
+      const rows = [...wrap.children], d1 = cval(box, "d1"), d2 = cval(box, "d2"), days = !!(d1 && d2 && d1 !== d2);
+      // karta z kilku dni: data przy każdym przejeździe; pierwszy podpowiada dzień wyjazdu, dopóki ktoś go nie zmieni
+      const f0 = rows[0].querySelector('[data-r="d"]'); if (!f0.value || f0.value === box.dataset.d1) f0.value = d1; box.dataset.d1 = d1;
       rows.forEach((row, n) => {
-        row.querySelector('[data-r="no"]').textContent = rows.length > 1 ? `Odcinek ${n + 1}` : "Przejazd";
+        row.querySelector('[data-r="no"]').textContent = rows.length > 1 ? `Przejazd ${n + 1}` : "Przejazd";
         row.querySelector('[data-r="rm"]').hidden = rows.length < 2;
+        row.querySelector('[data-r="d-f"]').hidden = !days;
         const a = val(row, "km1"), b = val(row, "km2"), info = row.querySelector('[data-r="info"]');
         const prev = n ? val(rows[n - 1], "km2") : kmBefore(S.items.get(itemId), skip, cval(box, "d1"), a);
         const gap = a !== "" && prev !== null && prev !== "" && +prev !== +a;
-        info.textContent = [a !== "" && b !== "" && +b >= +a ? `Przejechano ${num(b - a)} km.` : "", gap ? `Uwaga: ${n ? "poprzedni odcinek" : "poprzednia karta"} kończy się na ${num(prev)} km.` : ""].filter(Boolean).join(" ");
+        info.textContent = [a !== "" && b !== "" && +b >= +a ? `Przejechano ${num(b - a)} km.` : "", gap ? `Uwaga: ${n ? "poprzedni przejazd" : "poprzednia karta"} kończy się na ${num(prev)} km.` : ""].filter(Boolean).join(" ");
         info.classList.toggle("t-warn", gap);
       });
       const a = val(rows[0], "km1"), b = val(rows[rows.length - 1], "km2");
@@ -85,10 +89,14 @@
     const rows = [];
     for (const row of box.querySelectorAll(".car-row")){
       for (const [k, m] of [["route", "Wpisz trasę: skąd – dokąd."], ["km1", "Podaj stan licznika przy wyjeździe."], ["km2", "Podaj stan licznika po dojechaniu."]]) if (!val(row, k)) return fail(row.querySelector(`[data-r="${k}"]`), m);
-      const x = {route:val(row, "route"), km1:clampInt(val(row, "km1"), 0, 9999999), km2:clampInt(val(row, "km2"), 0, 9999999), drv:val(row, "drv")};
+      const de = row.querySelector('[data-r="d"]'), d = d1 === d2 ? d1 : de.value, q = rows[rows.length - 1];
+      if (!d) return fail(de, "Podaj datę tego przejazdu.");
+      if (d < d1 || d > d2) return fail(de, "Data przejazdu musi być między wyjazdem a powrotem.");
+      if (q && d < q.d) return fail(de, "Ten przejazd jest wcześniej niż poprzedni. Wpisz je po kolei.");
+      const x = {d, route:val(row, "route"), km1:clampInt(val(row, "km1"), 0, 9999999), km2:clampInt(val(row, "km2"), 0, 9999999), drv:val(row, "drv")};
       if (x.km2 < x.km1) return fail(row.querySelector('[data-r="km2"]'), "Licznik po dojechaniu jest mniejszy niż przy wyjeździe.");
       const p = rows[rows.length - 1];
-      if (p && x.km1 !== p.km2) return fail(row.querySelector('[data-r="km1"]'), `Ten odcinek powinien zaczynać się od ${num(p.km2)} km, tak jak skończył się poprzedni.`);
+      if (p && x.km1 !== p.km2) return fail(row.querySelector('[data-r="km1"]'), `Ten przejazd powinien zaczynać się od ${num(p.km2)} km, tak jak skończył się poprzedni.`);
       rows.push(x);
     }
     return {driver:drv.value.trim(), purpose:cval(box, "purpose"), d1, t1, d2, t2, rows};
@@ -205,13 +213,13 @@
       for (const [a, b, d] of [["WYJAZD", when(t.d1, t.t1), firstRow(t).km1], ["POWRÓT", when(t.d2, t.t2), lastRow(t).km2]]){ cell(a, X, y, L, 9.5, {b:1, sz:3.4}); cell(b, X + L, y, D, 9.5); cell(d, X + L + D, y, R, 9.5); y += 9.5; }
       cell("RAZEM PRZEBIEG W KM", X, y, L + D, 9.5, {b:1, sz:3.4}); cell(kmSum(t), X + L + D, y, R, 9.5, {b:1}); y += 9.5;
       cell("", X, y, TW, 13); cell("PODPIS KIEROWCY", X, y, L, 13, {open:1, b:1, sz:3.4}); y += 13 + 7;
-      const cols = [["Lp.", 9], ["Nazwisko kierowcy", 28], ["SKĄD – DOKĄD", 57], ["Stan licznika przy wyjeździe", 22], ["Stan licznika przy powrocie", 22], ["Przebieg km", 16], ["Podpis kierowcy", 20]];
+      const days = t.d1 !== t.d2, cols = [["Lp.", 9], ...(days ? [["Data", 20]] : []), ["Nazwisko kierowcy", days ? 25 : 28], ["SKĄD – DOKĄD", days ? 44 : 57], ["Stan licznika przy wyjeździe", days ? 21 : 22], ["Stan licznika przy powrocie", days ? 21 : 22], ["Przebieg km", days ? 15 : 16], ["Podpis kierowcy", days ? 19 : 20]];
       let x = X; for (const [h, w] of cols){ cell(h, x, y, w, 12, {sz:3.1}); x += w; } y += 12;
       const n = Math.max(12, t.rows.length), rh = Math.min(9, (H - 14 - y) / n);
       for (let j = 0; j < n; j++){
         const q = t.rows[j]; x = X;
-        const v = [`${j + 1}.`, ...(q ? [surname(q.drv || t.driver), q.route, q.km1, q.km2, kmOf(q), ""] : ["", "", "", "", "", ""])];
-        cols.forEach(([, w], m) => { cell(v[m], x, y + j * rh, w, rh, {sz:3.4, left:m === 2}); x += w; });
+        const v = [`${j + 1}.`, ...(days ? [q ? dmy(q.d) : ""] : []), ...(q ? [surname(q.drv || t.driver), q.route, q.km1, q.km2, kmOf(q), ""] : ["", "", "", "", "", ""])];
+        cols.forEach(([, w], m) => { cell(v[m], x, y + j * rh, w, rh, {sz:3.4, left:m === (days ? 3 : 2)}); x += w; });
       }
       // niewykorzystane wiersze przekreślone, tak jak robi się to na papierze
       if (t.rows.length < n){ c.lineWidth = 0.4 * k; const a = y + t.rows.length * rh, b = y + n * rh; line(X + 10, b - 1, X + TW - 1, a + 1); }
@@ -234,7 +242,7 @@
   }
   function backupRows(){
     const out = [];
-    for (const i of [...S.items.values(), ...S.archived.values()]) for (const t of tripsOf(i).reverse()) for (const r of t.rows) out.push([i.name, (i.car && i.car.reg) || "", t.d1, t.t1 || "", t.d2, t.t2 || "", r.route, t.purpose || "", r.drv || t.driver, t.unit || "", r.km1, r.km2, kmOf(r), t.loan ? "wypożyczenie" : "wpis ręczny"]);
+    for (const i of [...S.items.values(), ...S.archived.values()]) for (const t of tripsOf(i).reverse()) for (const r of t.rows) out.push([i.name, (i.car && i.car.reg) || "", t.d1, t.t1 || "", t.d2, t.t2 || "", r.d || "", r.route, t.purpose || "", r.drv || t.driver, t.unit || "", r.km1, r.km2, kmOf(r), t.loan ? "wypożyczenie" : "wpis ręczny"]);
     return out;
   }
 

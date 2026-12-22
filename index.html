@@ -674,7 +674,7 @@ button.row{width:100%;text-align:left;font:inherit;color:inherit;background:var(
 <input type="file" id="scan-gal" class="vh" accept="image/*" tabindex="-1" aria-hidden="true">
 
 <script src="./vendor/qrcode.js"></script>
-<script src="./auto.js?v=20261222-karta"></script>
+<script src="./auto.js?v=20261222-dni"></script>
 <script>
 "use strict";
 /* Adres tej strony: trafia do kodów QR, żeby zwykły aparat telefonu otwierał od razu właściwą rzecz. */
@@ -3021,7 +3021,7 @@ async function backupXlsx(){
     add("Usterki", ["Przedmiot", "Kod", "Opis", "Rodzaj", "Status", "Zgłoszono", "Od kogo", "Załatwiono"], S.issues.map(x => [x.itemName || "", x.itemId, x.text || "", ({broken:"usterka", missing:"brak", move:"do przeniesienia"})[x.kind] || x.kind || "", x.open ? "otwarta" : (({moved:"przeniesione", stay:"zostaje na nowym miejscu", fixed:"załatwiona", writeoff:"spisane ze stanu"})[x.resolution] || x.resolution || "załatwiona"), dt(x.at), x.from || "", dt(x.resolvedAt)]), [28, 9, 40, 10, 12, 16, 20, 16]);
     add("Zaplanowane", ["Odbiór", "Jednostka", "Osoba", "E-mail", "Cel", "Rzeczy", "Używane do", "Zwrot do", "Uwagi"], S.plans.map(p => [p.pickup || "", unitTxt(p), p.to || "", p.email || "", p.purpose || "", (p.items || []).map(x => `${(S.items.get(x.itemId) || {}).name || x.itemName}${(+x.qty || 1) > 1 ? ` ×${x.qty}` : ""}`).join("; "), p.useTo || "", p.due || "", p.note || ""]), [11, 22, 22, 24, 16, 50, 11, 11, 24]);
     if (FEAT_REQ) add("Wnioski", ["Wysłany", "Status", "Jednostka", "Osoba", "E-mail", "Co", "Od", "Do", "Cel", "Uwagi"], S.requests.map(r => [dt(r.at), r.status || "nowy", r.unit || "", r.name || "", r.email || "", r.what || "", r.from || "", r.to || "", r.purpose || "", r.note || ""]), [16, 12, 22, 22, 24, 40, 11, 11, 16, 24]);
-    { const cr = INW_CAR.backupRows(); if (cr.length) add("Przejazdy", ["Samochód", "Nr rej.", "Data wyjazdu", "Godz. wyjazdu", "Data powrotu", "Godz. powrotu", "Trasa", "Cel", "Kierowca", "Jednostka", "Licznik start", "Licznik koniec", "Km", "Skąd wpis"], cr, [24, 11, 12, 13, 12, 13, 44, 26, 22, 22, 13, 14, 8, 14]); }
+    { const cr = INW_CAR.backupRows(); if (cr.length) add("Przejazdy", ["Samochód", "Nr rej.", "Data wyjazdu", "Godz. wyjazdu", "Data powrotu", "Godz. powrotu", "Data przejazdu", "Trasa", "Cel", "Kierowca", "Jednostka", "Licznik start", "Licznik koniec", "Km", "Skąd wpis"], cr, [24, 11, 12, 13, 12, 13, 14, 44, 26, 22, 22, 13, 14, 8, 14]); }
     add("Archiwum", ["Kod", "Nazwa", "Sztuk", "Było w", "Powód", "Notatka", "Spisano"], arch.map(i => [i.id, i.name, qtyOf(i), placeTxt(i.roomId, i.boxId), ARCH_LBL(i.archiveReason), i.archiveNote || "", dt(i.archivedAt)]), [9, 30, 7, 30, 20, 30, 16]);
     add("Dziennik", ["Kiedy", "Kto", "Rodzaj", "Co", "Szczegóły", "Jednostka"], S.log.map(g => [dt(g.at), g.who || "", LOG_LBL(g.k), g.txt || "", g.d || "", g.unit || ""]), [16, 20, 16, 40, 70, 22]);
     const out = X.write(wb, {bookType:"xlsx", type:"array"});
