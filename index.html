@@ -517,6 +517,7 @@ body.has-cart .toast{bottom:calc(140px + env(safe-area-inset-bottom,0px))}
 .car-row-h{display:flex;align-items:center;justify-content:space-between;min-height:34px}
 .car-rows,.car-f{display:grid;gap:10px;min-width:0}.car-f[hidden],#f-car-f[hidden]{display:none}
 .car-row label,.car-f>.field>label,form>.field>label:has([data-c]){display:grid;gap:6px;min-width:0}
+.car-fig{margin:0;display:grid;gap:6px}.car-fig .photo{max-height:46vh;object-fit:contain;margin:0}
 .car-pick{cursor:pointer;flex-wrap:nowrap!important}.car-pick input{width:20px;height:20px;flex:none;accent-color:var(--accent-edge)}.car-pick .row-main{flex:1 1 0!important}
 .car-btns{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
 .row.car-line .row-title,.row.car-line .row-sub{white-space:normal}
@@ -675,7 +676,7 @@ button.row{width:100%;text-align:left;font:inherit;color:inherit;background:var(
 <input type="file" id="scan-gal" class="vh" accept="image/*" tabindex="-1" aria-hidden="true">
 
 <script src="./vendor/qrcode.js"></script>
-<script src="./auto.js?v=20261222-zbior"></script>
+<script src="./auto.js?v=20261222-foto"></script>
 <script>
 "use strict";
 /* Adres tej strony: trafia do kodów QR, żeby zwykły aparat telefonu otwierał od razu właściwą rzecz. */
@@ -1993,6 +1994,7 @@ function lendRowHTML(r, k, planMode, single, skip){
     ${planInfo(i, skip) ? `<p class="hint t-plan">${IC.cal}${esc(cap(planInfo(i, skip)))}${planMode ? "" : ". Sprawdź, czy wróci na czas."}</p>` : ""}
     ${planMode ? "" : `<div class="lrow-opts"><label class="check sm"><input type="checkbox" data-f="label"${r.label ? " checked" : ""}> ma naklejkę</label><span class="hint t-warn" data-f="lab-h"${r.label ? " hidden" : ""}>sprawdź, czy naklejka jest na miejscu</span>
     ${parts.length ? `<details class="parts-d"${single ? " open" : ""}><summary>Zestaw: ${offN ? `wydajesz bez ${offN} ${pl(offN, "pozycji", "pozycji", "pozycji")}` : `komplet (${parts.length})`}</summary><div class="checks">${parts.map((p, j) => `<label class="check sm"><input type="checkbox" data-f="part" data-j="${j}"${r.off.has(j) ? "" : " checked"}> ${esc(partTxt(p))}</label>`).join("")}<p class="hint">Odznacz, czego nie wydajesz. Zapisze się, żeby przy zwrocie nikt tego nie szukał.</p></div></details>` : ""}</div>`}
+    ${INW_CAR.lendHTML(i, r, k, planMode)}
   </div>`;
 }
 function openLend(list, opt = {}){
@@ -2033,6 +2035,7 @@ function openLend(list, opt = {}){
   </form>`, w => {
     const form = $("form", w), rowsEl = $("#ld-rows", w), res = $("#ld-res", w), q = $("#ld-q", w);
     const pick = $("#ld-pick", w), until = $("#ld-until", w);
+    INW_CAR.lendMount(form, st);
     let dueAuto = !src.due || !!(R && R.useDates);
     const updOver = () => { const el = $("#ld-overdue", w), h = overdueHTML($("#ld-unit", w).value, $("#ld-to", w).value.trim()); el.innerHTML = h; el.hidden = !h; };
     updOver(); $("#ld-to", w).addEventListener("input", updOver);
@@ -2123,6 +2126,7 @@ function openLend(list, opt = {}){
         const n = qtyOf(i) > 1 ? r.qty : 1, av = avail(i);
         if (n > av){ toast(av > 0 ? `${i.name}: wolnych jest tylko ${av} szt.` : `${i.name}: nie ma teraz wolnych sztuk.`, "err"); drawRows(); return false; }
       }
+      await INW_CAR.lendUpload(st.rows);
       const batch = rid();
       // drużynowy w „Moich wnioskach” widzi to, co naprawdę wydano, i kto wydał (29.11)
       const issued = st.rows.map(r => { const i = S.items.get(r.itemId); return {itemId:r.itemId, itemName:i.name, qty:qtyOf(i) > 1 ? r.qty : 1}; });
@@ -2134,7 +2138,7 @@ function openLend(list, opt = {}){
         const i = S.items.get(r.itemId), n = qtyOf(i) > 1 ? r.qty : 1, parts = normParts(i.parts);
         const partsOut = parts.filter((p, j) => !r.off.has(j)), partsMissing = parts.filter((p, j) => r.off.has(j));
         const lid = rid();
-        await retry(() => S.db.doc("loans/" + lid).set({itemId:i.id, itemName:i.name, qty:n, unit, personal, to, toUser:null, email, purpose, useFrom, useTo, due, note, out:t, outBy:S.me.id, partsOut, partsMissing, open:true, back:null, backBy:null, backNote:"", batch, reqBy:rb || null, fromRoomId:i.roomId || null, fromBoxId:i.boxId || null, planId:opt.plan ? opt.plan.id : null, reqId:(opt.plan && opt.plan.requestId) || (R ? R.id : null)}));
+        await retry(() => S.db.doc("loans/" + lid).set({itemId:i.id, itemName:i.name, qty:n, unit, personal, to, toUser:null, email, purpose, useFrom, useTo, due, note, out:t, outBy:S.me.id, partsOut, partsMissing, ...(r.kmPhoto ? {kmPhotoOut:r.kmPhoto} : {}), open:true, back:null, backBy:null, backNote:"", batch, reqBy:rb || null, fromRoomId:i.roomId || null, fromBoxId:i.boxId || null, planId:opt.plan ? opt.plan.id : null, reqId:(opt.plan && opt.plan.requestId) || (R ? R.id : null)}));
         if (r.label !== (i.label === true)) await retry(() => S.db.doc("items/" + i.id).update({label:r.label, updatedAt:t, updatedBy:S.me.id}));
         logEv("out", `Wydano: ${i.name}${n > 1 ? ` ×${n}` : ""}`, {at:t, item:i.id, loan:lid, unit:uTxt, d:[whoU, purpose ? `cel: ${purpose}` : "", datesTxt({useTo, due}), partsMissing.length ? `wydano bez: ${partsTxt(partsMissing)}` : "", opt.plan ? "z zaplanowanego wydania" : "", note ? `uwagi: ${note}` : ""].filter(Boolean).join(" · ")});
       }
@@ -2264,13 +2268,13 @@ function openReturn(ids){
       if (!todo.length){ toast("Zaznacz, co wraca.", "err"); return false; }
       const t = now(), cards = []; let splitN = 0, issN = 0, moveN = 0;
       // karta drogowa przed zamknięciem wypożyczenia: gdy zapis się nie uda, zwrot można po prostu powtórzyć
-      for (const x of todo) if (x.trip) cards.push(await INW_CAR.returnSave(x.cur, x.trip));
+      for (const x of todo){ x.kmPhoto = await INW_CAR.returnUpload(x); if (x.trip) cards.push(await INW_CAR.returnSave(x.cur, x.trip, x.kmPhoto)); }
       for (const x of todo){
         const photo = (x.file && S.assets) ? (await S.assets.upload(await compressImage(x.file), {type:"image/jpeg"})).id : null;
         const stLbl = s => [s.s === "partial" ? "niekompletne" : s.s === "missing" ? "brak" : "", s.dmg ? "uszkodzone" : ""].filter(Boolean).join(" i ");
         const flagged = x.states.filter(s => s.s !== "ok" || s.dmg), iFlag = x.ist.s !== "ok" || x.ist.dmg, iName = (x.r.i ? x.r.i.name : x.cur.itemName) || "rzecz";
         const backNote = [iFlag ? `${stLbl(x.ist)}: ${iName}${x.ist.d ? ` (${x.ist.d})` : ""}` : "", ...flagged.map(s => `${stLbl(s)}: ${s.p.name}${s.d ? ` (${s.d})` : ""}`), x.restMode === "lost" ? `nie wróciło ${x.rest} szt.` : "", x.prob].filter(Boolean).join("; ");
-        const closeData = {back:t, backBy:S.me.id, backNote, returnedBy:whoBack || x.cur.to || "", backRoomId:x.dest.roomId || null, backBoxId:x.dest.boxId || null, backPhoto:photo, itemState:{state:x.ist.s, damaged:x.ist.dmg, note:x.ist.d}, partsBack:x.states.map(s => ({name:s.p.name, qty:s.p.qty, state:s.s, damaged:s.dmg, note:s.d}))};
+        const closeData = {back:t, backBy:S.me.id, backNote, returnedBy:whoBack || x.cur.to || "", backRoomId:x.dest.roomId || null, backBoxId:x.dest.boxId || null, backPhoto:photo, ...(x.kmPhoto ? {kmPhotoBack:x.kmPhoto} : {}), itemState:{state:x.ist.s, damaged:x.ist.dmg, note:x.ist.d}, partsBack:x.states.map(s => ({name:s.p.name, qty:s.p.qty, state:s.s, damaged:s.dmg, note:s.d}))};
         let closedId = x.cur.id;
         if (x.rest > 0 && x.restMode === "out"){
           const {id:_omit, ...base} = x.cur;
@@ -2655,6 +2659,7 @@ function loanShow(id){
       ${L.open ? "" : row("Uwagi do zwrotu", esc(L.backNote || ""))}
       ${L.editedAt ? row("Edytowano", `${esc(fmtDT(L.editedAt))}${L.editedBy ? ` · ${uidSpan(L.editedBy, "ktoś")}` : ""}`) : ""}
     </dl>
+    ${INW_CAR.loanBtn(L)}
     ${L.backPhoto ? `<button type="button" class="btn" data-act="photo" data-id="${esc(L.backPhoto)}">${IC.image}<span>Zdjęcie przy zwrocie</span></button>` : ""}
     ${S.canWrite ? `<div class="form-actions">${L.open ? `<button type="button" class="btn" data-act="loan-extend" data-ids="${L.id}">${IC.cal}<span>Przedłuż</span></button><button type="button" class="btn btn-primary" data-act="loan-edit" data-id="${L.id}">${IC.edit}<span>Edytuj</span></button>` : `<button type="button" class="btn btn-ghost btn-danger" data-act="loan-undo" data-id="${L.id}">Cofnij zwrot</button><button type="button" class="btn btn-primary" data-act="loan-edit" data-id="${L.id}">${IC.edit}<span>Edytuj zwrot</span></button>`}</div>` : ""}
   </div>`, null, {noFocus:true});
@@ -2766,7 +2771,7 @@ async function loanUndoDo(id, btn){
     for (const x of S.issues.filter(y => ids.includes(y.loanId) && y.at === L.back)) await retry(() => S.db.doc("issues/" + x.id).delete());
     const orig = L.splitFrom ? S.active.find(l => l.id === L.splitFrom) : null;
     if (orig){ await retry(() => S.db.doc("loans/" + orig.id).update({qty:lq(orig) + lq(L)})); await retry(() => S.db.doc("loans/" + L.id).delete()); }
-    else await retry(() => S.db.doc("loans/" + L.id).update({open:true, back:null, backBy:null, backNote:"", returnedBy:null, backRoomId:null, backBoxId:null, backPhoto:null, partsBack:null, itemState:null, backQty:null, lostQty:null, undoneAt:now(), undoneBy:S.me.id}));
+    else await retry(() => S.db.doc("loans/" + L.id).update({open:true, back:null, backBy:null, backNote:"", returnedBy:null, backRoomId:null, backBoxId:null, backPhoto:null, kmPhotoBack:null, partsBack:null, itemState:null, backQty:null, lostQty:null, undoneAt:now(), undoneBy:S.me.id}));
     logEv("undo", `Cofnięto zwrot: ${loanName(L)}${lq(L) > 1 ? ` ×${lq(L)}` : ""}`, {item:L.itemId, loan:orig ? orig.id : L.id, unit:unitTxt(L), d:[`zwrot z ${fmtDT(L.back)}`, `znów wypożyczone: ${[L.to, unitTxt(L)].filter(Boolean).join(", ")}`, L.backNote ? `uwagi tamtego zwrotu: ${L.backNote}` : ""].filter(Boolean).join(" · ")});
     closeSheet(); toast("Cofnięto zwrot. Rzecz znów jest wypożyczona.");
   } catch (e){ if (btn) btn.disabled = false; handleErr(e); }

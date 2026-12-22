@@ -108,17 +108,44 @@
     if (i) i.trips = {...(i.trips || {}), [id]:t};
   }
 
+  /* ---------- zdjęcia licznika (tylko samochód): przy wydaniu loans.kmPhotoOut, przy zwrocie loans.kmPhotoBack ---------- */
+  const shotHTML = (id, url) => `<div class="photo-mini car-shot"><label class="btn btn-sm" for="${id}">${IC.camera}<span>${url ? "Zmień zdjęcie licznika" : "Zdjęcie licznika"}</span></label><input id="${id}" class="vh" type="file" accept="image/*" data-car-shot><img class="photo-prev sm" alt="Zdjęcie licznika"${url ? ` src="${url}"` : " hidden"}></div>`;
+  function shotShow(inp, f){
+    const box = inp.closest(".car-shot"), img = box.querySelector("img"), url = URL.createObjectURL(f);
+    img.src = url; img.hidden = false; box.querySelector("label span").textContent = "Zmień zdjęcie licznika"; return url;
+  }
+  const upShot = async f => (await S.assets.upload(await compressImage(f), {type:"image/jpeg"})).id;
+  function lendHTML(i, r, k, planMode){ return isCar(i) && S.assets && !planMode ? shotHTML(`ld-km-${k}`, r.kmUrl) : ""; }
+  function lendMount(form, st){
+    form.addEventListener("change", e => {
+      const t = e.target; if (!t.matches("[data-car-shot]")) return;
+      const r = st.rows[+t.closest(".lrow").dataset.k], f = t.files && t.files[0]; if (!r || !f) return;
+      r.kmFile = f; r.kmPhoto = null; r.kmUrl = shotShow(t, f);
+    });
+  }
+  // wgrywa zdjęcia, zanim powstanie wypożyczenie; przy ponowieniu nie wgrywa drugi raz
+  async function lendUpload(rows){ for (const r of rows) if (r.kmFile && !r.kmPhoto && isCar(S.items.get(r.itemId))) r.kmPhoto = await upShot(r.kmFile); }
+  async function returnUpload(x){ if (x.r.kmFile && !x.r.kmPhoto && x.got > 0) x.r.kmPhoto = await upShot(x.r.kmFile); return x.got > 0 ? x.r.kmPhoto || null : null; }
+  const figs = list => list.filter(x => x[1]).map(([cap, id]) => `<figure class="car-fig"><figcaption class="flabel">${cap}</figcaption><img class="photo"${blobSrc(id)} data-blob="${esc(id)}" alt="${cap}"></figure>`).join("");
+  const loanFigs = l => figs([["Licznik przy wydaniu", l && l.kmPhotoOut], ["Licznik przy zwrocie", l && l.kmPhotoBack]]);
+  function shotsSheet(a, b){ openSheet("Zdjęcia licznika", `<div class="f">${figs([["Przy wydaniu", a], ["Przy zwrocie", b]])}</div>`, null, {noFocus:true}); }
+  function loanBtn(l){ return l.kmPhotoOut || l.kmPhotoBack ? `<button type="button" class="btn" data-act="car-shots" data-a="${esc(l.kmPhotoOut || "")}" data-b="${esc(l.kmPhotoBack || "")}">${IC.image}<span>Zdjęcia licznika</span></button>` : ""; }
+
   /* ---------- zwrot ---------- */
   function returnHTML(i, l, k){
     if (!isCar(i)) return "";
     const old = tripsOf(i).find(t => t.id === tripId(l.id));
     return `<fieldset class="field fs car-ret" data-car="${k}"><legend class="flabel">Karta drogowa</legend>
+      ${figs([["Licznik przy wydaniu", l.kmPhotoOut]])}
+      ${S.assets ? shotHTML(`rt-km-${k}`) : ""}
       <label class="check"><input type="checkbox" data-c="later"> uzupełnię później</label>
       <div class="car-f">${fieldsHTML(old || loanPreset(i, l))}</div></fieldset>`;
   }
   function returnMount(w, rs){
     rs.forEach((r, k) => {
       const box = w.querySelector(`[data-car="${k}"]`); if (!box) return;
+      const inp = box.querySelector("[data-car-shot]");
+      if (inp) inp.addEventListener("change", () => { const p = inp.files && inp.files[0]; if (p){ r.kmFile = p; r.kmPhoto = null; shotShow(inp, p); } });
       const f = box.querySelector(".car-f"); mount(f, r.i.id, tripId(r.l.id));
       box.querySelector('[data-c="later"]').addEventListener("change", e => { f.hidden = e.target.checked; });
     });
@@ -128,9 +155,9 @@
     const box = sec.querySelector("[data-car]"); if (!box || box.querySelector('[data-c="later"]').checked) return undefined;
     return read(box.querySelector(".car-f"));
   }
-  async function returnSave(l, data){
+  async function returnSave(l, data, shot){
     const i = S.items.get(l.itemId), id = tripId(l.id);
-    await save(l.itemId, id, {...data, loan:l.id, unit:unitTxt(l)}, !(i && i.trips && i.trips[id]));
+    await save(l.itemId, id, {...data, loan:l.id, unit:unitTxt(l), ph1:l.kmPhotoOut || null, ph2:shot || l.kmPhotoBack || null}, !(i && i.trips && i.trips[id]));
     return {item:l.itemId, id};
   }
   function savedSheet(list){
@@ -148,7 +175,7 @@
       ${ts.length > 1 ? `<div class="actions"><button type="button" class="btn btn-sm" data-act="car-bulk" data-id="${i.id}">${IC.download}<span>Kilka kart w jednym PDF</span></button></div>` : ""}
       ${ts.length ? `<p class="meta">Ostatni stan licznika: <b>${num(lastRow(ts[0]).km2)} km</b></p>` : ""}
       ${miss.length || ts.length ? `<div class="list">${miss.map(l => `<div class="row car-line"><div class="row-main"><div class="row-title">${esc([l.to, unitTxt(l)].filter(Boolean).join(", ") || "Wypożyczenie")}</div><div class="row-sub">${esc(fmtDate(l.out))} → ${esc(fmtDate(l.back))} · <span class="t-warn">brak karty drogowej</span></div></div>${S.canWrite ? btn("car-fill", l.id, "Uzupełnij") : ""}</div>`).join("")}
-      ${ts.map(t => `<div class="row car-line"><div class="row-main"><div class="row-title">${esc(t.rows.map(r => r.route).join("; "))}</div><div class="row-sub ml">${esc([rangeTxt(t.d1, t.d2), t.driver, t.unit, `${num(kmSum(t))} km (${num(firstRow(t).km1)} → ${num(lastRow(t).km2)})`].filter(Boolean).join(" · "))}</div></div><div class="car-btns">${S.canWrite ? btn("car-edit", t.id, "Edytuj") : ""}${btn("car-pdf", t.id, "Karta PDF")}</div></div>`).join("")}</div>` : `<p class="muted">Nie ma jeszcze żadnego przejazdu. Dopisze się przy zwrocie albo możesz go dodać ręcznie.</p>`}</section>`;
+      ${ts.map(t => `<div class="row car-line"><div class="row-main"><div class="row-title">${esc(t.rows.map(r => r.route).join("; "))}</div><div class="row-sub ml">${esc([rangeTxt(t.d1, t.d2), t.driver, t.unit, `${num(kmSum(t))} km (${num(firstRow(t).km1)} → ${num(lastRow(t).km2)})`].filter(Boolean).join(" · "))}</div></div><div class="car-btns">${S.canWrite ? btn("car-edit", t.id, "Edytuj") : ""}${t.ph1 || t.ph2 ? `<button type="button" class="btn btn-sm" data-act="car-shots" data-a="${esc(t.ph1 || "")}" data-b="${esc(t.ph2 || "")}">Zdjęcia</button>` : ""}${btn("car-pdf", t.id, "Karta PDF")}</div></div>`).join("")}</div>` : `<p class="muted">Nie ma jeszcze żadnego przejazdu. Dopisze się przy zwrocie albo możesz go dodać ręcznie.</p>`}</section>`;
   }
   function form(itemId, id, loan){
     const i = S.items.get(itemId); if (!i) return;
@@ -156,14 +183,14 @@
     const t = old || (loan ? loanPreset(i, loan) : {d1:todayYMD(), d2:todayYMD(), rows:[{km1:kmBefore(i) ?? ""}]});
     const key = old ? old.id : loan ? tripId(loan.id) : "r_" + rid();
     const units = unitsList(), all = t.unit && !units.includes(t.unit) ? [...units, t.unit] : units;
-    openSheet(old ? "Edytuj przejazd" : loan ? "Uzupełnij kartę drogową" : "Dodaj przejazd", `<form class="f" novalidate><p class="sheet-lead">${esc(i.name)}</p>
+    openSheet(old ? "Edytuj przejazd" : loan ? "Uzupełnij kartę drogową" : "Dodaj przejazd", `<form class="f" novalidate><p class="sheet-lead">${esc(i.name)}</p>${old ? figs([["Licznik przy wydaniu", old.ph1], ["Licznik przy zwrocie", old.ph2]]) : loanFigs(loan)}
       <div class="field"><label for="car-unit">Jednostka <span class="opt">(opcjonalnie)</span></label><select id="car-unit"><option value="">— brak —</option>${all.map(u => `<option${u === t.unit ? " selected" : ""}>${esc(u)}</option>`).join("")}</select></div>
       ${fieldsHTML(t)}
       <div class="form-actions">${old ? `<button type="button" class="btn btn-ghost btn-danger" data-act="car-del" data-id="${itemId}" data-trip="${esc(key)}">Usuń</button><span class="spacer"></span>` : ""}<button type="button" class="btn" data-act="close-sheet">Anuluj</button><button type="submit" class="btn btn-primary">Zapisz</button></div></form>`, w => {
       const f = w.querySelector("form"); mount(f, itemId, key);
       onSubmit(w, async () => {
         const d = read(f); if (!d) return false;
-        await save(itemId, key, {...d, unit:w.querySelector("#car-unit").value, loan:old ? (old.loan || null) : loan ? loan.id : null}, !old);
+        await save(itemId, key, {...d, unit:w.querySelector("#car-unit").value, loan:old ? (old.loan || null) : loan ? loan.id : null, ph1:(old ? old.ph1 : loan && loan.kmPhotoOut) || null, ph2:(old ? old.ph2 : loan && loan.kmPhotoBack) || null}, !old);
         toast("Zapisano przejazd."); scheduleRender(); return true;
       });
     }, {noFocus:true});
@@ -278,8 +305,9 @@
       case "car-del": askDel(id, trip); break;
       case "car-del-do": del(id, trip, b); break;
       case "car-pdf": pdf(id, [trip]); break;
+      case "car-shots": shotsSheet(b.dataset.a, b.dataset.b); break;
       case "car-bulk": bulkSheet(id); break;
     }
   });
-  window.INW_CAR = {returnHTML, returnMount, returnRead, returnSave, savedSheet, sectionHTML, itemHTML, itemMount, itemRead, backupRows};
+  window.INW_CAR = {lendHTML, lendMount, lendUpload, returnUpload, loanBtn, returnHTML, returnMount, returnRead, returnSave, savedSheet, sectionHTML, itemHTML, itemMount, itemRead, backupRows};
 })();
