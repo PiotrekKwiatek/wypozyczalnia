@@ -519,7 +519,8 @@ body.has-cart .toast{bottom:calc(140px + env(safe-area-inset-bottom,0px))}
 .car-row{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);min-width:0}
 .car-row-h{display:flex;align-items:center;justify-content:space-between;min-height:34px}
 .car-rows,.car-f{display:grid;gap:10px;min-width:0}.car-f[hidden],#f-car-f[hidden]{display:none}
-.car-row label,.car-f>.field>label,form>.field>label:has([data-c]){display:grid;gap:6px;min-width:0}
+.car-leg{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:10px;align-items:end}.car-cnt{display:grid;gap:6px;min-width:0}.car-cnt .hint:empty,.car-sum:empty{display:none}.car-sum{margin:0;font-size:14px;font-weight:600}.car-sum.t-ok{color:var(--ok)}
+.car-cnt label,.car-row label,.car-f>.field>label,form>.field>label:has([data-c]){display:grid;gap:6px;min-width:0}
 .car-fig{margin:0;display:grid;gap:6px}.car-fig .photo{max-height:46vh;object-fit:contain;margin:0}
 .car-pick{cursor:pointer;flex-wrap:nowrap!important}.car-pick input{width:20px;height:20px;flex:none;accent-color:var(--accent-edge)}.car-pick .row-main{flex:1 1 0!important}
 .car-btns{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
@@ -679,7 +680,7 @@ button.row{width:100%;text-align:left;font:inherit;color:inherit;background:var(
 <input type="file" id="scan-gal" class="vh" accept="image/*" tabindex="-1" aria-hidden="true">
 
 <script src="./vendor/qrcode.js"></script>
-<script src="./auto.js?v=20261222-zwrot"></script>
+<script src="./auto.js?v=20261222-trasy"></script>
 <script>
 "use strict";
 /* Adres tej strony: trafia do kodów QR, żeby zwykły aparat telefonu otwierał od razu właściwą rzecz. */
@@ -2266,8 +2267,8 @@ function openReturn(ids){
         if (ist.s === "partial" && !ist.d){ const el = s.querySelector('[data-f="idesc"]'); if (el){ el.setAttribute("aria-invalid", "true"); el.focus(); } toast(`Opisz, czego brakuje: ${r.i ? r.i.name : "rzecz"}`, "err"); return false; }
         const lab = s.querySelector('[data-f="label"]');
         const trip = got > 0 ? INW_CAR.returnRead(s) : undefined; if (trip === null) return false;
-        const kmBack = got > 0 ? INW_CAR.returnKm(s, cur, trip) : null; if (kmBack === false) return false;
-        todo.push({trip, kmBack, k, r, cur, n, got, rest, restMode, states, ist, prob:((s.querySelector('[data-f="prob"]') || {}).value || "").trim(), dest:destOf(k), tmp:tempOf(k), label:lab ? lab.checked : null, file:files[k] || null});
+        const kms = got > 0 ? INW_CAR.returnKm(s) : {}; if (!kms) return false;
+        todo.push({trip, kms, k, r, cur, n, got, rest, restMode, states, ist, prob:((s.querySelector('[data-f="prob"]') || {}).value || "").trim(), dest:destOf(k), tmp:tempOf(k), label:lab ? lab.checked : null, file:files[k] || null});
       }
       if (!todo.length){ toast("Zaznacz, co wraca.", "err"); return false; }
       const t = now(), cards = []; let splitN = 0, issN = 0, moveN = 0;
@@ -2278,7 +2279,7 @@ function openReturn(ids){
         const stLbl = s => [s.s === "partial" ? "niekompletne" : s.s === "missing" ? "brak" : "", s.dmg ? "uszkodzone" : ""].filter(Boolean).join(" i ");
         const flagged = x.states.filter(s => s.s !== "ok" || s.dmg), iFlag = x.ist.s !== "ok" || x.ist.dmg, iName = (x.r.i ? x.r.i.name : x.cur.itemName) || "rzecz";
         const backNote = [iFlag ? `${stLbl(x.ist)}: ${iName}${x.ist.d ? ` (${x.ist.d})` : ""}` : "", ...flagged.map(s => `${stLbl(s)}: ${s.p.name}${s.d ? ` (${s.d})` : ""}`), x.restMode === "lost" ? `nie wróciło ${x.rest} szt.` : "", x.prob].filter(Boolean).join("; ");
-        const closeData = {back:t, backBy:S.me.id, backNote, returnedBy:whoBack || x.cur.to || "", backRoomId:x.dest.roomId || null, backBoxId:x.dest.boxId || null, backPhoto:photo, ...(x.kmPhoto ? {kmPhotoBack:x.kmPhoto} : {}), ...(x.kmBack !== null ? {kmBack:x.kmBack} : {}), itemState:{state:x.ist.s, damaged:x.ist.dmg, note:x.ist.d}, partsBack:x.states.map(s => ({name:s.p.name, qty:s.p.qty, state:s.s, damaged:s.dmg, note:s.d}))};
+        const closeData = {back:t, backBy:S.me.id, backNote, returnedBy:whoBack || x.cur.to || "", backRoomId:x.dest.roomId || null, backBoxId:x.dest.boxId || null, backPhoto:photo, ...(x.kmPhoto ? {kmPhotoBack:x.kmPhoto} : {}), ...x.kms, itemState:{state:x.ist.s, damaged:x.ist.dmg, note:x.ist.d}, partsBack:x.states.map(s => ({name:s.p.name, qty:s.p.qty, state:s.s, damaged:s.dmg, note:s.d}))};
         let closedId = x.cur.id;
         if (x.rest > 0 && x.restMode === "out"){
           const {id:_omit, ...base} = x.cur;

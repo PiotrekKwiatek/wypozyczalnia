@@ -30,15 +30,18 @@
 
   /* ---------- pola przejazdu (zwrot i osobny formularz) ---------- */
   const MAX_ROWS = 24;
+  // przy trasie wpisuje się tylko kilometry; stany licznika każdej trasy liczą się od licznika początkowego (pomysł z testów)
   function rowHTML(r){
-    const km = (k, lab) => `<div class="field"><label>${lab}<input data-r="${k}" type="number" inputmode="numeric" min="0" max="9999999" value="${esc(r[k] ?? "")}"></label></div>`;
     return `<div class="car-row">
-      <div class="car-row-h"><b data-r="no"></b><button type="button" class="btn btn-sm btn-ghost btn-danger" data-r="rm">Usuń przejazd</button></div>
-      <div class="field" data-r="d-f" hidden><label>Data przejazdu<input data-r="d" type="date" value="${esc(r.d || "")}"></label></div>
-      <div class="field"><label>Skąd – dokąd<input data-r="route" maxlength="120" placeholder="np. Jelenia Góra – Piechowice" value="${esc(r.route || "")}"></label></div>
-      <div class="grid2">${km("km1", "Licznik przy wyjeździe")}${km("km2", "Licznik po dojechaniu")}</div>
-      <div class="field"><label>Inny kierowca tego przejazdu<input data-r="drv" maxlength="80" list="dl-car-people" autocomplete="off" placeholder="puste = kierowca z karty" value="${esc(r.drv || "")}"></label></div>
-      <p class="hint" data-r="info" aria-live="polite"></p></div>`;
+      <div class="car-row-h"><b data-r="no"></b><button type="button" class="btn btn-sm btn-ghost btn-danger" data-r="rm">Usuń trasę</button></div>
+      <div class="field" data-r="d-f" hidden><label>Data<input data-r="d" type="date" value="${esc(r.d || "")}"></label></div>
+      <div class="car-leg"><div class="field"><label>Skąd – dokąd<input data-r="route" maxlength="120" placeholder="np. Jelenia Góra – Piechowice" value="${esc(r.route || "")}"></label></div>
+      <div class="field"><label>Ile km<input data-r="km" type="number" inputmode="numeric" min="0" max="99999" value="${r.km2 != null && r.km2 !== "" && r.km1 !== "" ? kmOf(r) : ""}"></label></div></div>
+      <div class="field"><label>Inny kierowca tej trasy<input data-r="drv" maxlength="80" list="dl-car-people" autocomplete="off" placeholder="puste = kierowca z karty" value="${esc(r.drv || "")}"></label></div></div>`;
+  }
+  function countersHTML(t){
+    const f = (k, lab, v) => `<div class="field"><label>${lab}<input data-c="${k}" type="number" inputmode="numeric" min="0" max="9999999" value="${esc(v ?? "")}"></label></div>`;
+    return `<div class="car-cnt"><div class="grid2">${f("k1", "Licznik początkowy", firstRow(t).km1)}${f("k2", "Licznik końcowy", lastRow(t).km2)}</div><p class="hint" data-c="gap" aria-live="polite"></p></div>`;
   }
   function fieldsHTML(t){
     const f = (k, lab, type) => `<div class="field"><label>${lab}<input data-c="${k}" type="${type}" value="${esc(t[k] || "")}"></label></div>`;
@@ -47,55 +50,51 @@
       <datalist id="dl-car-people">${peopleList().map(p => `<option value="${esc(p)}">`).join("")}</datalist>
       <div class="grid2">${f("d1", "Data wyjazdu", "date")}${f("t1", "Godzina (opcjonalnie)", "time")}${f("d2", "Data powrotu", "date")}${f("t2", "Godzina (opcjonalnie)", "time")}</div>
       <div class="car-rows">${t.rows.map(rowHTML).join("")}</div>
-      <div><button type="button" class="btn btn-sm" data-c="add">${IC.plus}<span>Dodaj kolejny przejazd</span></button></div>
-      <p class="hint" data-c="sum" aria-live="polite"></p>`;
+      <div><button type="button" class="btn btn-sm" data-c="add">${IC.plus}<span>Dodaj trasę</span></button></div>
+      <p class="car-sum" data-c="sum" aria-live="polite"></p>`;
   }
   const cval = (box, k) => box.querySelector(`[data-c="${k}"]`).value.trim();
   const val = (row, k) => row.querySelector(`[data-r="${k}"]`).value.trim();
-  function mount(box, itemId, skip){
+  // różnica między sumą tras a licznikiem; null, gdy liczników jeszcze nie ma
+  const diffTxtKm = d => d > 0 ? `Brakuje ${num(d)} km względem licznika.` : `O ${num(-d)} km za dużo względem licznika.`;
+  // root: element z licznikami (przy zwrocie są poza częścią, którą można odłożyć na później)
+  function mount(box, itemId, skip, root = box){
     const wrap = box.querySelector(".car-rows");
     const upd = () => {
       const rows = [...wrap.children], d1 = cval(box, "d1"), d2 = cval(box, "d2"), days = !!(d1 && d2 && d1 !== d2);
       // karta z kilku dni: data przy każdym przejeździe; pierwszy podpowiada dzień wyjazdu, dopóki ktoś go nie zmieni
       const f0 = rows[0].querySelector('[data-r="d"]'); if (!f0.value || f0.value === box.dataset.d1) f0.value = d1; box.dataset.d1 = d1;
       rows.forEach((row, n) => {
-        row.querySelector('[data-r="no"]').textContent = rows.length > 1 ? `Przejazd ${n + 1}` : "Przejazd";
+        row.querySelector('[data-r="no"]').textContent = rows.length > 1 ? `Trasa ${n + 1}` : "Trasa";
         row.querySelector('[data-r="rm"]').hidden = rows.length < 2;
         row.querySelector('[data-r="d-f"]').hidden = !days;
-        const a = val(row, "km1"), b = val(row, "km2"), info = row.querySelector('[data-r="info"]');
-        const prev = n ? val(rows[n - 1], "km2") : kmBefore(S.items.get(itemId), skip, cval(box, "d1"), a);
-        const gap = a !== "" && prev !== null && prev !== "" && +prev !== +a;
-        info.textContent = [a !== "" && b !== "" && +b >= +a ? `Przejechano ${num(b - a)} km.` : "", gap ? `Uwaga: ${n ? "poprzedni przejazd" : "poprzednia karta"} kończy się na ${num(prev)} km.` : ""].filter(Boolean).join(" ");
-        info.classList.toggle("t-warn", gap);
       });
-      const a = val(rows[0], "km1"), b = val(rows[rows.length - 1], "km2");
-      box.querySelector('[data-c="sum"]').textContent = rows.length > 1 && a !== "" && b !== "" && +b >= +a ? `Razem na karcie: ${num(b - a)} km.` : "";
+      const a = cval(root, "k1"), b = cval(root, "k2"), all = a !== "" && b !== "" && +b >= +a ? b - a : null;
+      const gap = root.querySelector('[data-c="gap"]'), prev = kmBefore(S.items.get(itemId), skip, d1, a), off = a !== "" && prev !== null && +prev !== +a;
+      gap.textContent = off ? `Uwaga: poprzednia karta kończy się na ${num(prev)} km.` : ""; gap.classList.toggle("t-warn", off);
+      // jedna trasa: kilometry same z liczników, dopóki ktoś ich nie wpisze ręcznie
+      const k0 = rows[0].querySelector('[data-r="km"]');
+      if (rows.length === 1 && all !== null && (!k0.value || k0.dataset.auto) && document.activeElement !== k0){ k0.value = all; k0.dataset.auto = "1"; }
+      const some = rows.some(x => val(x, "km") !== ""), sum = rows.reduce((n, x) => n + (+val(x, "km") || 0), 0), el = box.querySelector('[data-c="sum"]');
+      el.textContent = !some ? "" : all === null ? `Razem trasy: ${num(sum)} km.` : `Razem trasy: ${num(sum)} km, z licznika: ${num(all)} km. ${sum === all ? "Zgadza się." : diffTxtKm(all - sum)}`;
+      el.className = "car-sum" + (some && all !== null ? (sum === all ? " t-ok" : " t-warn") : "");
       box.querySelector('[data-c="add"]').hidden = rows.length >= MAX_ROWS;
     };
-    box.addEventListener("input", e => {
-      const row = e.target.closest(".car-row"), key = e.target.dataset.r;
-      if (row && (key === "km1" || key === "km2")){
-        if (!e.target.dataset.sync) delete e.target.dataset.auto; delete e.target.dataset.sync;
-        // koniec przejazdu przechodzi na początek następnego, dopóki ktoś go tam nie wpisze ręcznie
-        const nx = key === "km2" && row.nextElementSibling && row.nextElementSibling.querySelector('[data-r="km1"]');
-        if (nx && (!nx.value || nx.dataset.auto)){ nx.value = e.target.value; nx.dataset.auto = "1"; }
-      }
-      upd();
-    });
+    root.addEventListener("input", e => { if (e.target.dataset.r === "km") delete e.target.dataset.auto; upd(); });
     box.addEventListener("click", e => {
       if (e.target.closest('[data-c="add"]')){
-        const l = wrap.lastElementChild, end = l.querySelector('[data-r="km2"]'), moved = end.dataset.auto ? end.value : "";
-        if (moved){ end.value = ""; delete end.dataset.auto; } // przebieg ze zwrotu należy do ostatniego przejazdu
-        wrap.insertAdjacentHTML("beforeend", rowHTML({route:(p => p.length > 1 ? p[p.length - 1].trim() + " – " : "")(val(l, "route").split(/\s[–-]\s/)), km1:val(l, "km2"), km2:moved}));
-        { const n = wrap.lastElementChild; n.querySelector('[data-r="km1"]').dataset.auto = "1"; if (moved) n.querySelector('[data-r="km2"]').dataset.auto = "1"; }
+        const l = wrap.lastElementChild, lk = l.querySelector('[data-r="km"]');
+        if (lk.dataset.auto){ lk.value = ""; delete lk.dataset.auto; }
+        wrap.insertAdjacentHTML("beforeend", rowHTML({route:(p => p.length > 1 ? p[p.length - 1].trim() + " – " : "")(val(l, "route").split(/\s[–-]\s/))}));
         upd();
         wrap.lastElementChild.querySelector('[data-r="route"]').focus();
       } else if (e.target.closest('[data-r="rm"]')){ e.target.closest(".car-row").remove(); upd(); }
     });
+    if (wrap.children.length === 1) wrap.querySelector('[data-r="km"]').dataset.auto = "1";
     upd();
   }
   // zwraca dane albo null (i pokazuje, czego brakuje)
-  function read(box){
+  function read(box, root = box){
     const fail = (el, msg) => { el.setAttribute("aria-invalid", "true"); el.focus(); el.addEventListener("input", () => el.removeAttribute("aria-invalid"), {once:true}); toast(msg, "err"); return null; };
     const drv = box.querySelector('[data-c="driver"]'); if (!drv.value.trim()) return fail(drv, "Podaj kierowcę.");
     const el = k => box.querySelector(`[data-c="${k}"]`), d1 = cval(box, "d1"), d2 = cval(box, "d2"), t1 = cval(box, "t1"), t2 = cval(box, "t2");
@@ -103,19 +102,22 @@
     if (!d2) return fail(el("d2"), "Podaj datę powrotu.");
     if (d2 < d1) return fail(el("d2"), "Powrót nie może być przed wyjazdem.");
     if (d1 === d2 && t1 && t2 && t2 < t1) return fail(el("t2"), "Powrót nie może być przed wyjazdem.");
-    const rows = [];
+    const e1 = root.querySelector('[data-c="k1"]'), e2 = root.querySelector('[data-c="k2"]');
+    if (!e1.value.trim()) return fail(e1, "Podaj licznik początkowy.");
+    if (!e2.value.trim()) return fail(e2, "Podaj licznik końcowy.");
+    const k1 = clampInt(e1.value, 0, 9999999), k2 = clampInt(e2.value, 0, 9999999);
+    if (k2 < k1) return fail(e2, "Licznik końcowy jest mniejszy niż początkowy.");
+    let at = k1; const rows = [];
     for (const row of box.querySelectorAll(".car-row")){
-      for (const [k, m] of [["route", "Wpisz trasę: skąd – dokąd."], ["km1", "Podaj stan licznika przy wyjeździe."], ["km2", "Podaj stan licznika po dojechaniu."]]) if (!val(row, k)) return fail(row.querySelector(`[data-r="${k}"]`), m);
+      for (const [k, m] of [["route", "Wpisz trasę: skąd – dokąd."], ["km", "Podaj, ile km miała ta trasa."]]) if (!val(row, k)) return fail(row.querySelector(`[data-r="${k}"]`), m);
       const de = row.querySelector('[data-r="d"]'), d = d1 === d2 ? d1 : de.value, q = rows[rows.length - 1];
-      if (!d) return fail(de, "Podaj datę tego przejazdu.");
-      if (d < d1 || d > d2) return fail(de, "Data przejazdu musi być między wyjazdem a powrotem.");
-      if (q && d < q.d) return fail(de, "Ten przejazd jest wcześniej niż poprzedni. Wpisz je po kolei.");
-      const x = {d, route:val(row, "route"), km1:clampInt(val(row, "km1"), 0, 9999999), km2:clampInt(val(row, "km2"), 0, 9999999), drv:val(row, "drv")};
-      if (x.km2 < x.km1) return fail(row.querySelector('[data-r="km2"]'), "Licznik po dojechaniu jest mniejszy niż przy wyjeździe.");
-      const p = rows[rows.length - 1];
-      if (p && x.km1 !== p.km2) return fail(row.querySelector('[data-r="km1"]'), `Ten przejazd powinien zaczynać się od ${num(p.km2)} km, tak jak skończył się poprzedni.`);
-      rows.push(x);
+      if (!d) return fail(de, "Podaj datę tej trasy.");
+      if (d < d1 || d > d2) return fail(de, "Data trasy musi być między wyjazdem a powrotem.");
+      if (q && d < q.d) return fail(de, "Ta trasa jest wcześniej niż poprzednia. Wpisz je po kolei.");
+      const x = {d, route:val(row, "route"), km1:at, km2:at + clampInt(val(row, "km"), 0, 99999), drv:val(row, "drv")};
+      rows.push(x); at = x.km2;
     }
+    if (at !== k2){ const ks = box.querySelectorAll('[data-r="km"]'); return fail(ks[ks.length - 1], diffTxtKm(k2 - at)); }
     return {driver:drv.value.trim(), purpose:cval(box, "purpose"), d1, t1, d2, t2, rows};
   }
   async function save(itemId, id, data, isNew){
@@ -158,38 +160,35 @@
   function returnHTML(i, l, k){
     if (!isCar(i)) return "";
     const old = tripsOf(i).find(t => t.id === tripId(l.id));
+    const t = old || loanPreset(i, l);
     return `<fieldset class="field fs car-ret" data-car="${k}"><legend class="flabel">Karta drogowa</legend>
       ${figs([["Licznik przy wydaniu", l.kmPhotoOut]])}
-      <div class="field"><label for="rt-kmn-${k}">Przebieg przy zwrocie (km)</label><input id="rt-kmn-${k}" type="number" inputmode="numeric" min="0" max="9999999" data-car-back value="${esc(old ? lastRow(old).km2 : "")}">${l.kmOut != null ? `<p class="hint">Przy wydaniu: ${num(l.kmOut)} km.</p>` : ""}</div>
+      ${countersHTML(t)}
       ${S.assets ? shotHTML(`rt-km-${k}`) : ""}
       <label class="check"><input type="checkbox" data-c="later"> uzupełnię później</label>
-      <div class="car-f">${fieldsHTML(old || loanPreset(i, l))}</div></fieldset>`;
+      <div class="car-f">${fieldsHTML(t)}</div></fieldset>`;
   }
   function returnMount(w, rs){
     rs.forEach((r, k) => {
       const box = w.querySelector(`[data-car="${k}"]`); if (!box) return;
       const inp = box.querySelector("[data-car-shot]");
       if (inp) inp.addEventListener("change", () => { const p = inp.files && inp.files[0]; if (p){ r.kmFile = p; r.kmPhoto = null; shotShow(inp, p); } });
-      const kb = box.querySelector("[data-car-back]"), endOf = () => box.querySelector('.car-row:last-child [data-r="km2"]');
-      kb.addEventListener("input", () => { const e = endOf(); if (e.value && !e.dataset.auto) return; e.value = kb.value; e.dataset.auto = e.dataset.sync = "1"; e.dispatchEvent(new Event("input", {bubbles:true})); });
-      const f = box.querySelector(".car-f"); mount(f, r.i.id, tripId(r.l.id));
+      box.querySelectorAll('[data-c="k1"],[data-c="k2"]').forEach(x => x.addEventListener("input", () => { x.dataset.user = "1"; }));
+      const f = box.querySelector(".car-f"); mount(f, r.i.id, tripId(r.l.id), box);
       box.querySelector('[data-c="later"]').addEventListener("change", e => { f.hidden = e.target.checked; });
     });
   }
   // undefined = nie dotyczy, null = popraw pola
   function returnRead(sec){
     const box = sec.querySelector("[data-car]"); if (!box || box.querySelector('[data-c="later"]').checked) return undefined;
-    return read(box.querySelector(".car-f"));
+    return read(box.querySelector(".car-f"), box);
   }
-  // przebieg przy zwrocie: liczba, null (nie podano) albo false (popraw)
-  function returnKm(sec, l, trip){
-    const el = sec.querySelector("[data-car-back]"); if (!el) return null;
-    const bad = m => { el.setAttribute("aria-invalid", "true"); el.focus(); el.addEventListener("input", () => el.removeAttribute("aria-invalid"), {once:true}); toast(m, "err"); return false; };
-    const end = trip ? lastRow(trip).km2 : null, v = el.value.trim() ? clampInt(el.value, 0, 9999999) : end;
-    if (v === null) return null;
-    if (l.kmOut != null && v < +l.kmOut) return bad(`Przebieg przy zwrocie jest mniejszy niż przy wydaniu (${num(l.kmOut)} km).`);
-    if (end !== null && v !== end) return bad(`Przebieg przy zwrocie (${num(v)} km) różni się od końca ostatniego przejazdu (${num(end)} km).`);
-    return v;
+  // liczniki do wypożyczenia: {kmBack, kmOut}, puste gdy nic nie podano, albo false (popraw)
+  function returnKm(sec){
+    const box = sec.querySelector("[data-car]"); if (!box) return {};
+    const e1 = box.querySelector('[data-c="k1"]'), e2 = box.querySelector('[data-c="k2"]'), n = e => e.value.trim() ? clampInt(e.value, 0, 9999999) : null, a = n(e1), b = n(e2);
+    if (a !== null && b !== null && b < a){ e2.setAttribute("aria-invalid", "true"); e2.focus(); e2.addEventListener("input", () => e2.removeAttribute("aria-invalid"), {once:true}); toast("Licznik końcowy jest mniejszy niż początkowy.", "err"); return false; }
+    return {...(b !== null ? {kmBack:b} : {}), ...(a !== null && e1.dataset.user ? {kmOut:a} : {})};
   }
   async function returnSave(l, data, shot){
     const i = S.items.get(l.itemId), id = tripId(l.id);
@@ -221,6 +220,7 @@
     const units = unitsList(), all = t.unit && !units.includes(t.unit) ? [...units, t.unit] : units;
     openSheet(old ? "Edytuj przejazd" : loan ? "Uzupełnij kartę drogową" : "Dodaj przejazd", `<form class="f" novalidate><p class="sheet-lead">${esc(i.name)}</p>${old ? figs([["Licznik przy wydaniu", old.ph1], ["Licznik przy zwrocie", old.ph2]]) : loanFigs(loan)}
       <div class="field"><label for="car-unit">Jednostka <span class="opt">(opcjonalnie)</span></label><select id="car-unit"><option value="">— brak —</option>${all.map(u => `<option${u === t.unit ? " selected" : ""}>${esc(u)}</option>`).join("")}</select></div>
+      ${countersHTML(t)}
       ${fieldsHTML(t)}
       <div class="form-actions">${old ? `<button type="button" class="btn btn-ghost btn-danger" data-act="car-del" data-id="${itemId}" data-trip="${esc(key)}">Usuń</button><span class="spacer"></span>` : ""}<button type="button" class="btn" data-act="close-sheet">Anuluj</button><button type="submit" class="btn btn-primary">Zapisz</button></div></form>`, w => {
       const f = w.querySelector("form"); mount(f, itemId, key);
