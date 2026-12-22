@@ -280,10 +280,12 @@ new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes){ 
 
 /* ---------- pliki ---------- */
 const standalone = () => window.navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+// okno „Udostępnij” tylko na telefonie i tablecie; na komputerze (także w zainstalowanej aplikacji) plik po prostu się pobiera
+const mobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const downloads = {
   save:async ({filename, data, type}) => {
     const b = data instanceof Blob ? data : new Blob([data], {type:type || "text/plain;charset=utf-8"});
-    if (standalone() && navigator.canShare){
+    if (standalone() && mobile() && navigator.canShare){
       try { const f = new File([b], filename || "plik", {type:b.type || "application/octet-stream"}); if (navigator.canShare({files:[f]})){ await navigator.share({files:[f], title:filename}); return; } }
       catch (e){ if (e && e.name === "AbortError") return; }
     }
