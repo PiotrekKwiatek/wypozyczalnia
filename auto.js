@@ -95,7 +95,7 @@
     box.addEventListener("click", e => {
       if (e.target.closest('[data-c="add"]')){
         const l = wrap.lastElementChild, lk = l.querySelector('[data-r="km"]');
-        if (lk.dataset.auto){ lk.value = ""; delete lk.dataset.auto; }
+        delete lk.dataset.auto; // kilometry wcześniejszej trasy zostają, nigdy ich nie czyścimy
         wrap.insertAdjacentHTML("beforeend", rowHTML({route:(p => p.length > 1 ? p[p.length - 1].trim() + " – " : "")(val(l, "route").split(/\s[–-]\s/))}));
         upd();
         wrap.lastElementChild.querySelector('[data-r="route"]').focus();
@@ -103,7 +103,7 @@
     });
     { // jedna trasa z kilometrami wyliczonymi z liczników: po poprawieniu licznika przeliczą się same
       const k0 = wrap.querySelector('[data-r="km"]'), a = cval(root, "k1"), b = cval(root, "k2");
-      if (wrap.children.length === 1 && a !== "" && b !== "" && (k0.value === "" || +k0.value === b - a)) k0.dataset.auto = "1";
+      if (wrap.children.length === 1 && !root.querySelector('[data-c="k2"]').dataset.auto && a !== "" && b !== "" && (k0.value === "" || +k0.value === b - a)) k0.dataset.auto = "1";
     }
     upd();
   }
@@ -276,7 +276,11 @@
       ${figs([["Licznik przy oddaniu", st.photo]])}
       ${S.assets ? shotHTML("cd-shot") : ""}
       <div class="form-actions"><button type="submit" class="btn" data-save="part">Zapisz, dokończę później</button><button type="submit" class="btn btn-primary" data-save="done">Karta gotowa</button></div></form>`, w => {
-      const f = w.querySelector("form"); mount(f, c.itemId, "");
+      const f = w.querySelector("form");
+      // licznik końcowy wyliczony wcześniej z tras rośnie dalej z kolejnymi trasami (chyba że biuro wpisało go przy zwrocie)
+      const kmAll = t.rows.reduce((n, x) => n + (+x.km || 0), 0);
+      if (d && c.k2 == null && k1 !== "" && k2 !== "" && kmAll && +k2 === +k1 + kmAll) f.querySelector('[data-c="k2"]').dataset.auto = "1";
+      mount(f, c.itemId, "");
       const inp = f.querySelector("[data-car-shot]");
       if (inp) inp.addEventListener("change", () => { const p = inp.files && inp.files[0]; if (p){ st.file = p; shotShow(inp, p); } });
       onSubmit(w, async sub => {
