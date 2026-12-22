@@ -19,6 +19,7 @@ Kody QR na naklejkach prowadzą pod ten adres (`…/wypozyczalnia/#KOD`), więc 
 
 - `index.html` – aplikacja.
 - `prod.js` – role, widok drużynowego, wnioski, użytkownicy, kategorie u drużynowych, instalacja na telefonie, oszczędne wczytywanie historii.
+- `auto.js` – samochody: przejazdy i karty drogowe (dane w dokumencie samochodu, pole `trips`; widzi je tylko biuro i admin).
 - `fb.js` – logowanie i połączenie z bazą Firebase; `config.js` – ustawienia projektu Firebase (nie są tajne).
 - `firestore.rules` – reguły dostępu do bazy; plik jest dokładnie tym, co ma być w konsoli Firebase (Firestore Database → Rules). Role nadaje wyłącznie admin.
 

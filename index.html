@@ -513,6 +513,13 @@ body.has-cart .toast{bottom:calc(140px + env(safe-area-inset-bottom,0px))}
 .status .lend-btns .btn-big{margin-top:0}
 .arr-btns{display:flex;gap:6px}
 .lrows{display:grid;gap:8px}
+.car-row{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);min-width:0}
+.car-row-h{display:flex;align-items:center;justify-content:space-between;min-height:34px}
+.car-rows,.car-f{display:grid;gap:10px;min-width:0}.car-f[hidden],#f-car-f[hidden]{display:none}
+.car-row label,.car-f>.field>label,form>.field>label:has([data-c]){display:grid;gap:6px;min-width:0}
+.car-btns{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.row.car-line .row-title,.row.car-line .row-sub{white-space:normal}
+@media (max-width:520px){.row.car-line{flex-wrap:wrap}.row.car-line .row-main{flex:1 1 100%}}
 .lrow,.rrow{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface-2);min-width:0}
 .lrow-top{display:flex;gap:10px;align-items:center}
 .lrow-main{flex:1;min-width:0;display:grid;gap:2px}
@@ -667,6 +674,7 @@ button.row{width:100%;text-align:left;font:inherit;color:inherit;background:var(
 <input type="file" id="scan-gal" class="vh" accept="image/*" tabindex="-1" aria-hidden="true">
 
 <script src="./vendor/qrcode.js"></script>
+<script src="./auto.js?v=20261222-auto"></script>
 <script>
 "use strict";
 /* Adres tej strony: trafia do kodów QR, żeby zwykły aparat telefonu otwierał od razu właściwą rzecz. */
@@ -1262,6 +1270,7 @@ function viewItem(i){
     ${i.createdAt ? `<div><dt>Dodano</dt><dd>${esc(fmtDate(i.createdAt))}${i.createdBy ? ` · ${uidSpan(i.createdBy, "ktoś")}` : ""}</dd></div>` : ""}
   </dl>
   ${entActions("item", i.id)}
+  ${INW_CAR.sectionHTML(i)}
   <section class="sec"><div class="sec-head"><h2 class="sec-title">Historia wypożyczeń<span class="n">${hist.length}</span></h2></div>${hist.length ? `<div class="list">${hist.map(l => loanRow(l, false)).join("")}</div>` : `<p class="muted">Jeszcze nikt tego nie wypożyczał.</p>`}</section>
   ${itemLogHTML(i.id)}
   ${fixed.length ? `<section class="sec"><div class="sec-head"><h2 class="sec-title">Załatwione usterki<span class="n">${fixed.length}</span></h2></div><div class="list">${fixed.map(x => `<div class="row"><div class="row-main"><div class="row-title">${esc(x.text)}</div><div class="row-sub">${esc(fmtDate(x.at))} → ${x.resolution === "writeoff" ? "spisane ze stanu" : "załatwione"} ${esc(fmtDate(x.resolvedAt))}</div></div></div>`).join("")}</div></section>` : ""}`;
@@ -1726,12 +1735,13 @@ function itemForm(item, preset = {}){
     <div class="field"><label for="f-qty">Ile sztuk</label><input id="f-qty" type="number" inputmode="numeric" min="0" max="99999" value="${item ? qtyOf(item) : 1}"><p class="hint">Przy kilku sztukach można wypożyczać część, np. 3 z 10.</p></div>
     <div class="field"><span class="flabel">W zestawie <span class="opt">(opcjonalnie)</span></span><div class="prows" id="f-prows">${(parts.length ? parts : [{name:"", qty:1}]).map(prowHTML).join("")}</div><div><button type="button" class="btn btn-sm" id="f-padd">${IC.plus}<span>Dodaj pozycję</span></button></div><p class="hint">Każda część osobno, z liczbą sztuk, np. śledzie × 20. Przy wydaniu i zwrocie aplikacja poprosi o ich sprawdzenie.</p></div>
     <div class="field"><label for="f-note">Uwagi <span class="opt">(opcjonalnie)</span></label><textarea id="f-note" maxlength="600" placeholder="np. stan, numer seryjny">${esc(item && item.note)}</textarea></div>
+    ${INW_CAR.itemHTML(item)}
     <label class="check"><input type="checkbox" id="f-label"${lab ? " checked" : ""}> Naklejka z kodem jest już naklejona</label>
     ${S.assets ? photoField(item && item.photo) : ""}
     ${formActions(item, !item && !code)}</form>`, w => {
     const ph = S.assets ? mountPhoto(w, item && item.photo) : null;
     const pr = $("#f-prows", w);
-    wireNewCat(w);
+    wireNewCat(w); INW_CAR.itemMount(w);
     $("#f-room", w).addEventListener("change", e => { $("#f-box", w).innerHTML = boxOpts(e.target.value, ""); });
     $("#f-padd", w).addEventListener("click", () => { pr.insertAdjacentHTML("beforeend", prowHTML({name:"", qty:1})); const ins = pr.querySelectorAll('[data-p="name"]'); ins[ins.length - 1].focus(); });
     pr.addEventListener("click", e => { const b = e.target.closest('[data-p="rm"]'); if (!b) return; const row = b.closest(".prow"); if (pr.children.length > 1) row.remove(); else { row.querySelector('[data-p="name"]').value = ""; row.querySelector('[data-p="qty"]').value = 1; } });
@@ -1746,12 +1756,12 @@ function itemForm(item, preset = {}){
       const photo = ph ? await resolvePhoto(ph) : (item ? (item.photo || null) : null);
       S.last.roomId = roomId; S.last.boxId = boxId || ""; S.last.cat = cat;
       if (item){
-        await retry(() => S.db.doc("items/" + item.id).update({name, cat, roomId, boxId, qty, parts:partsNew, note, photo, label, updatedAt:t, updatedBy:S.me.id}));
+        await retry(() => S.db.doc("items/" + item.id).update({name, cat, roomId, boxId, qty, parts:partsNew, note, photo, label, ...INW_CAR.itemRead(w, item), updatedAt:t, updatedBy:S.me.id}));
         { const df = diffTxt([["nazwa", item.name, name], ["kategoria", item.cat || "", cat], ["miejsce", placeTxt(item.roomId, item.boxId), placeTxt(roomId, boxId)], ["ilość", qtyOf(item), qty], ["zestaw", partsTxt(item.parts), partsTxt(partsNew)], ["uwagi", item.note, note], ["naklejka", item.label === true ? "jest" : "brak", label ? "jest" : "brak"], ["zdjęcie", item.photo ? "jest" : "brak", photo ? (photo === item.photo ? "jest" : "nowe") : "brak"]]);
           if (df) logEv("item", `${df.startsWith("miejsce:") && !df.includes("; ") ? "Przeniesiono" : "Zmieniono"}: ${name}`, {item:item.id, d:df}); }
         dropOldPhoto(ph, photo); toast("Zapisano.");
       } else {
-        const id = pickId(code), doc = {name, cat, roomId, boxId, qty:Math.max(1, qty), parts:partsNew, note, photo, label, codes:[], createdAt:t, createdBy:S.me.id, updatedAt:t, updatedBy:S.me.id};
+        const id = pickId(code), doc = {name, cat, roomId, boxId, qty:Math.max(1, qty), parts:partsNew, note, photo, label, ...INW_CAR.itemRead(w, null), codes:[], createdAt:t, createdBy:S.me.id, updatedAt:t, updatedBy:S.me.id};
         await retry(() => S.db.doc("items/" + id).set(doc));
         logEv("item", `Dodano: ${name}${doc.qty > 1 ? ` ×${doc.qty}` : ""}`, {item:id, d:placeTxt(roomId, boxId)});
         S.items.set(id, {id, ...doc}); toast("Dodano: " + name);
@@ -2175,6 +2185,7 @@ function openReturn(ids){
       ${i ? `<label class="check"><input type="checkbox" data-f="label"${r.label ? " checked" : ""}> ma naklejkę</label>` : ""}
       ${i ? itemStateHTML(k, i.name) : ""}
       ${r.parts.length ? partsCheckHTML(r.parts, k, multi) : ""}
+      ${INW_CAR.returnHTML(i, l, k)}
       <div class="field"><label for="rt-prob-${k}">Uwagi do zwrotu <span class="opt">(opcjonalnie)</span></label><input id="rt-prob-${k}" data-f="prob" maxlength="300" placeholder="np. oddane mokre, do wysuszenia"></div>
       ${S.assets ? `<div class="photo-mini"><label class="btn btn-sm" for="rt-ph-${k}">${IC.camera}<span>Zdjęcie</span></label><input id="rt-ph-${k}" class="vh" type="file" accept="image/*" data-f="photo"><img class="photo-prev sm" data-f="ph-prev" alt="" hidden><span class="hint">np. gdy coś jest uszkodzone</span></div>` : ""}
       </div>
@@ -2209,7 +2220,7 @@ function openReturn(ids){
       const sm = secOf(k).querySelector('[data-f="psum"]');
       if (sm){ const bad = [...secOf(k).querySelectorAll(".parts .part-row")].filter(x => ((x.querySelector(`input[name="p${k}_${x.dataset.j}"]:checked`) || {}).value || "ok") !== "ok" || x.querySelector('[data-f="dmg"]').checked).length; sm.textContent = bad ? `Zestaw: ${bad} ${pl(bad, "pozycja", "pozycje", "pozycji")} z uwagami` : "Zestaw: wszystko kompletne"; sm.classList.toggle("t-warn", !!bad); }
     };
-    rs.forEach((r, k) => updMove(k));
+    rs.forEach((r, k) => updMove(k)); INW_CAR.returnMount(w, rs);
     form.addEventListener("change", e => {
       const t = e.target;
       if (t.id === "rt-tmp-all"){
@@ -2246,10 +2257,13 @@ function openReturn(ids){
         const ist = {s:(s.querySelector(`input[name="s${k}"]:checked`) || {}).value || "ok", dmg:!!(s.querySelector('[data-f="idmg"]') || {}).checked, d:((s.querySelector('[data-f="idesc"]') || {}).value || "").trim()};
         if (ist.s === "partial" && !ist.d){ const el = s.querySelector('[data-f="idesc"]'); if (el){ el.setAttribute("aria-invalid", "true"); el.focus(); } toast(`Opisz, czego brakuje: ${r.i ? r.i.name : "rzecz"}`, "err"); return false; }
         const lab = s.querySelector('[data-f="label"]');
-        todo.push({k, r, cur, n, got, rest, restMode, states, ist, prob:((s.querySelector('[data-f="prob"]') || {}).value || "").trim(), dest:destOf(k), tmp:tempOf(k), label:lab ? lab.checked : null, file:files[k] || null});
+        const trip = got > 0 ? INW_CAR.returnRead(s) : undefined; if (trip === null) return false;
+        todo.push({trip, k, r, cur, n, got, rest, restMode, states, ist, prob:((s.querySelector('[data-f="prob"]') || {}).value || "").trim(), dest:destOf(k), tmp:tempOf(k), label:lab ? lab.checked : null, file:files[k] || null});
       }
       if (!todo.length){ toast("Zaznacz, co wraca.", "err"); return false; }
-      const t = now(); let splitN = 0, issN = 0, moveN = 0;
+      const t = now(), cards = []; let splitN = 0, issN = 0, moveN = 0;
+      // karta drogowa przed zamknięciem wypożyczenia: gdy zapis się nie uda, zwrot można po prostu powtórzyć
+      for (const x of todo) if (x.trip) cards.push(await INW_CAR.returnSave(x.cur, x.trip));
       for (const x of todo){
         const photo = (x.file && S.assets) ? (await S.assets.upload(await compressImage(x.file), {type:"image/jpeg"})).id : null;
         const stLbl = s => [s.s === "partial" ? "niekompletne" : s.s === "missing" ? "brak" : "", s.dmg ? "uszkodzone" : ""].filter(Boolean).join(" i ");
@@ -2284,6 +2298,7 @@ function openReturn(ids){
       }
       S.retBasket = S.retBasket.filter(id => !todo.some(x => x.cur.id === id));
       toast(["Zwrot przyjęty.", issN ? `Do naprawy: ${issN}.` : "", moveN ? `Do przeniesienia: ${moveN}.` : "", splitN ? `Nowa pozycja w innym miejscu dostała własny kod, wydrukuj jej naklejkę.` : ""].filter(Boolean).join(" "));
+      INW_CAR.savedSheet(cards);
       return true;
     });
   }, {noFocus:true});
@@ -3006,6 +3021,7 @@ async function backupXlsx(){
     add("Usterki", ["Przedmiot", "Kod", "Opis", "Rodzaj", "Status", "Zgłoszono", "Od kogo", "Załatwiono"], S.issues.map(x => [x.itemName || "", x.itemId, x.text || "", ({broken:"usterka", missing:"brak", move:"do przeniesienia"})[x.kind] || x.kind || "", x.open ? "otwarta" : (({moved:"przeniesione", stay:"zostaje na nowym miejscu", fixed:"załatwiona", writeoff:"spisane ze stanu"})[x.resolution] || x.resolution || "załatwiona"), dt(x.at), x.from || "", dt(x.resolvedAt)]), [28, 9, 40, 10, 12, 16, 20, 16]);
     add("Zaplanowane", ["Odbiór", "Jednostka", "Osoba", "E-mail", "Cel", "Rzeczy", "Używane do", "Zwrot do", "Uwagi"], S.plans.map(p => [p.pickup || "", unitTxt(p), p.to || "", p.email || "", p.purpose || "", (p.items || []).map(x => `${(S.items.get(x.itemId) || {}).name || x.itemName}${(+x.qty || 1) > 1 ? ` ×${x.qty}` : ""}`).join("; "), p.useTo || "", p.due || "", p.note || ""]), [11, 22, 22, 24, 16, 50, 11, 11, 24]);
     if (FEAT_REQ) add("Wnioski", ["Wysłany", "Status", "Jednostka", "Osoba", "E-mail", "Co", "Od", "Do", "Cel", "Uwagi"], S.requests.map(r => [dt(r.at), r.status || "nowy", r.unit || "", r.name || "", r.email || "", r.what || "", r.from || "", r.to || "", r.purpose || "", r.note || ""]), [16, 12, 22, 22, 24, 40, 11, 11, 16, 24]);
+    { const cr = INW_CAR.backupRows(); if (cr.length) add("Przejazdy", ["Samochód", "Nr rej.", "Data wyjazdu", "Godz. wyjazdu", "Data powrotu", "Godz. powrotu", "Trasa", "Cel", "Kierowca", "Jednostka", "Licznik start", "Licznik koniec", "Km", "Skąd wpis"], cr, [24, 11, 12, 13, 12, 13, 44, 26, 22, 22, 13, 14, 8, 14]); }
     add("Archiwum", ["Kod", "Nazwa", "Sztuk", "Było w", "Powód", "Notatka", "Spisano"], arch.map(i => [i.id, i.name, qtyOf(i), placeTxt(i.roomId, i.boxId), ARCH_LBL(i.archiveReason), i.archiveNote || "", dt(i.archivedAt)]), [9, 30, 7, 30, 20, 30, 16]);
     add("Dziennik", ["Kiedy", "Kto", "Rodzaj", "Co", "Szczegóły", "Jednostka"], S.log.map(g => [dt(g.at), g.who || "", LOG_LBL(g.k), g.txt || "", g.d || "", g.unit || ""]), [16, 20, 16, 40, 70, 22]);
     const out = X.write(wb, {bookType:"xlsx", type:"array"});
