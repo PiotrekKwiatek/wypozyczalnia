@@ -145,6 +145,7 @@
     const miss = S.loans.filter(l => l.itemId === i.id && !l.open && !have.has(tripId(l.id)));
     const btn = (act, id, label) => `<button type="button" class="btn btn-sm" data-act="${act}" data-id="${i.id}" data-trip="${esc(id)}">${label}</button>`;
     return `<section class="sec"><div class="sec-head"><h2 class="sec-title">Przejazdy i karty drogowe<span class="n">${ts.length}</span></h2>${S.canWrite ? `<button type="button" class="btn btn-sm" data-act="car-add" data-id="${i.id}">${IC.plus}<span>Dodaj przejazd</span></button>` : ""}</div>
+      ${ts.length > 1 ? `<div class="actions"><button type="button" class="btn btn-sm" data-act="car-bulk" data-id="${i.id}">${IC.download}<span>Kilka kart w jednym PDF</span></button></div>` : ""}
       ${ts.length ? `<p class="meta">Ostatni stan licznika: <b>${num(lastRow(ts[0]).km2)} km</b></p>` : ""}
       ${miss.length || ts.length ? `<div class="list">${miss.map(l => `<div class="row car-line"><div class="row-main"><div class="row-title">${esc([l.to, unitTxt(l)].filter(Boolean).join(", ") || "Wypożyczenie")}</div><div class="row-sub">${esc(fmtDate(l.out))} → ${esc(fmtDate(l.back))} · <span class="t-warn">brak karty drogowej</span></div></div>${S.canWrite ? btn("car-fill", l.id, "Uzupełnij") : ""}</div>`).join("")}
       ${ts.map(t => `<div class="row car-line"><div class="row-main"><div class="row-title">${esc(t.rows.map(r => r.route).join("; "))}</div><div class="row-sub ml">${esc([rangeTxt(t.d1, t.d2), t.driver, t.unit, `${num(kmSum(t))} km (${num(firstRow(t).km1)} → ${num(lastRow(t).km2)})`].filter(Boolean).join(" · "))}</div></div><div class="car-btns">${S.canWrite ? btn("car-edit", t.id, "Edytuj") : ""}${btn("car-pdf", t.id, "Karta PDF")}</div></div>`).join("")}</div>` : `<p class="muted">Nie ma jeszcze żadnego przejazdu. Dopisze się przy zwrocie albo możesz go dodać ręcznie.</p>`}</section>`;
@@ -184,14 +185,16 @@
   /* ---------- wydruk: układ papierowej karty drogowej hufca ---------- */
   const dmy = v => String(v || "").split("-").reverse().join(".");
   const surname = n => String(n || "").trim().split(/\s+/).pop() || "";
-  async function pdf(itemId, id){
-    const i = S.items.get(itemId), t = i && tripsOf(i).find(x => x.id === id); if (!t) return;
+  // jeden plik: każda karta na osobnej stronie, od najstarszej
+  async function pdf(itemId, ids){
+    const i = S.items.get(itemId), ts = i ? tripsOf(i).filter(x => ids.includes(x.id)).reverse() : []; if (!ts.length) return;
     if (!S.downloads){ toast("Pobieranie plików nie działa w tym widoku.", "err"); return; }
-    toast("Przygotowuję kartę…");
+    toast(ts.length > 1 ? `Przygotowuję karty (${ts.length})…` : "Przygotowuję kartę…");
     try {
       await Promise.all([loadScript(JSPDF_URL), fontsReady()]);
       const W = 210, H = 297, k = 8, X = 18, TW = 174, cv = document.createElement("canvas"); cv.width = W * k; cv.height = H * k;
-      const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = c.strokeStyle = "#111"; c.lineWidth = 0.25 * k; c.textBaseline = "middle";
+      const c = cv.getContext("2d");
+      const doc = new window.jspdf.jsPDF({unit:"mm", format:"a4", orientation:"portrait", compress:true});
       const font = (sz, b) => { c.font = `${b ? 600 : 400} ${sz * k}px "IBM Plex Sans", Arial, sans-serif`; };
       const line = (x1, y1, x2, y2) => { c.beginPath(); c.moveTo(x1 * k, y1 * k); c.lineTo(x2 * k, y2 * k); c.stroke(); };
       // tekst mieści się w komórce: najpierw zawijanie, potem mniejsza czcionka
@@ -204,6 +207,9 @@
         ls.forEach((l, n) => c.fillText(l, (o.left ? x + 1.5 : x + w / 2) * k, (y + h / 2 + (n - (ls.length - 1) / 2) * sz * 1.25) * k));
       };
       const when = (d, h) => dmy(d) + (h ? `, godz. ${h}` : "");
+      for (const [pg, t] of ts.entries()){
+      if (pg) doc.addPage("a4", "portrait");
+      c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = c.strokeStyle = "#111"; c.lineWidth = 0.25 * k; c.textBaseline = "middle";
       let y = 16; const L = 68, D = 56, R = TW - L - D;
       cell("", X, y, L + D - 10, 22); cell("KARTA DROGOWA", X, y + 2, L + D - 10, 9, {open:1, sz:5.4}); cell(`z dnia: ${dmy(t.d2)}`, X, y + 12, L + D - 10, 7, {open:1, sz:4});
       cell("", X + L + D - 10, y, R + 10, 22); cell("Jednostka organizacyjna", X + L + D - 10, y + 1.5, R + 10, 6, {open:1, sz:3}); cell("ZHP Chorągiew Dolnośląska\nHufiec Karkonoski", X + L + D - 10, y + 8, R + 10, 12, {open:1, sz:3.6});
@@ -223,10 +229,26 @@
       }
       // niewykorzystane wiersze przekreślone, tak jak robi się to na papierze
       if (t.rows.length < n){ c.lineWidth = 0.4 * k; const a = y + t.rows.length * rh, b = y + n * rh; line(X + 10, b - 1, X + TW - 1, a + 1); }
-      const doc = new window.jspdf.jsPDF({unit:"mm", format:"a4", orientation:"portrait", compress:true});
       doc.addImage(cv.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, W, H, undefined, "FAST");
-      await S.downloads.save({filename:`karta-drogowa-${t.d2}-${norm(surname(t.driver)).replace(/[^a-z0-9]+/g, "-")}.pdf`, data:doc.output("blob")});
+      }
+      const a = ts[0], z = ts[ts.length - 1];
+      await S.downloads.save({filename:ts.length > 1 ? `karty-drogowe-${a.d1}-do-${z.d2}.pdf` : `karta-drogowa-${a.d2}-${norm(surname(a.driver)).replace(/[^a-z0-9]+/g, "-")}.pdf`, data:doc.output("blob")});
     } catch (e){ if (!e || e.code !== "declined"){ console.error(e); toast("Nie udało się przygotować karty.", "err"); } }
+  }
+
+  const monthName = m => cap(new Intl.DateTimeFormat("pl-PL", {month:"long", year:"numeric"}).format(new Date(+m.slice(0, 4), +m.slice(5) - 1, 1)));
+  function bulkSheet(itemId){
+    const i = S.items.get(itemId), ts = tripsOf(i), months = [...new Set(ts.map(t => t.d2.slice(0, 7)))].sort().reverse();
+    openSheet("Karty drogowe w jednym PDF", `<form class="f" novalidate><p class="hint">Każda karta będzie na osobnej stronie, od najstarszej.</p>
+      <div class="field"><label for="car-m">Zaznacz karty</label><select id="car-m"><option value="*">Wszystkie</option>${months.map(m => `<option value="${m}">${esc(monthName(m))}</option>`).join("")}<option value="-">Żadne, wybiorę z listy</option></select></div>
+      <div class="list">${ts.map(t => `<label class="row car-line car-pick"><input type="checkbox" value="${esc(t.id)}" data-m="${t.d2.slice(0, 7)}" checked><div class="row-main"><div class="row-title">${esc(rangeTxt(t.d1, t.d2))} · ${esc(t.driver)}</div><div class="row-sub">${esc(t.rows.map(r => r.route).join("; "))} · ${num(kmSum(t))} km</div></div></label>`).join("")}</div>
+      <div class="form-actions"><button type="button" class="btn" data-act="close-sheet">Anuluj</button><button type="submit" class="btn btn-primary"></button></div></form>`, w => {
+      const f = w.querySelector("form"), bx = [...f.querySelectorAll(".car-pick input")], sb = f.querySelector("[type=submit]");
+      const upd = () => { const n = bx.filter(x => x.checked).length; sb.disabled = !n; sb.textContent = n ? `Pobierz PDF (${n} ${pl(n, "karta", "karty", "kart")})` : "Zaznacz karty"; };
+      f.addEventListener("change", e => { if (e.target.id === "car-m") bx.forEach(x => { x.checked = e.target.value === "*" || x.dataset.m === e.target.value; }); upd(); });
+      f.addEventListener("submit", async e => { e.preventDefault(); sb.disabled = true; await pdf(itemId, bx.filter(x => x.checked).map(x => x.value)); closeSheet(); });
+      upd();
+    }, {noFocus:true});
   }
 
   /* ---------- edycja przedmiotu ---------- */
@@ -255,7 +277,8 @@
       case "car-edit": form(id, trip); break;
       case "car-del": askDel(id, trip); break;
       case "car-del-do": del(id, trip, b); break;
-      case "car-pdf": pdf(id, trip); break;
+      case "car-pdf": pdf(id, [trip]); break;
+      case "car-bulk": bulkSheet(id); break;
     }
   });
   window.INW_CAR = {returnHTML, returnMount, returnRead, returnSave, savedSheet, sectionHTML, itemHTML, itemMount, itemRead, backupRows};
