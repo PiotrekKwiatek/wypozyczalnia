@@ -519,7 +519,8 @@ body.has-cart .toast{bottom:calc(140px + env(safe-area-inset-bottom,0px))}
 .car-row{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);min-width:0}
 .car-row-h{display:flex;align-items:center;justify-content:space-between;min-height:34px}
 .car-rows,.car-f{display:grid;gap:10px;min-width:0}.car-f[hidden],#f-car-f[hidden]{display:none}
-.car-leg{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:10px;align-items:end}.car-cnt{display:grid;gap:6px;min-width:0}.car-cnt .hint:empty,.car-sum:empty{display:none}.car-sum{margin:0;font-size:14px;font-weight:600}.car-sum.t-ok{color:var(--ok)}
+.car-leg{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:10px;align-items:end}.car-ok{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}.car-ok[hidden]{display:none}.car-ok .check{display:flex}
+.car-cnt{display:grid;gap:6px;min-width:0}.car-cnt .hint:empty,.car-sum:empty{display:none}.car-sum{margin:0;font-size:14px;font-weight:600}.car-sum.t-ok{color:var(--ok)}
 .car-cnt label,.car-row label,.car-f>.field>label,form>.field>label:has([data-c]){display:grid;gap:6px;min-width:0}
 .car-fig{margin:0;display:grid;gap:6px}.car-fig .photo{max-height:46vh;object-fit:contain;margin:0}
 .car-pick{cursor:pointer;flex-wrap:nowrap!important}.car-pick input{width:20px;height:20px;flex:none;accent-color:var(--accent-edge)}.car-pick .row-main{flex:1 1 0!important}
@@ -680,7 +681,7 @@ button.row{width:100%;text-align:left;font:inherit;color:inherit;background:var(
 <input type="file" id="scan-gal" class="vh" accept="image/*" tabindex="-1" aria-hidden="true">
 
 <script src="./vendor/qrcode.js"></script>
-<script src="./auto.js?v=20261222-trasy"></script>
+<script src="./auto.js?v=20261222-licznik"></script>
 <script>
 "use strict";
 /* Adres tej strony: trafia do kodów QR, żeby zwykły aparat telefonu otwierał od razu właściwą rzecz. */

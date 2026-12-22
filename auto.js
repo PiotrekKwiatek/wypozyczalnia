@@ -51,7 +51,8 @@
       <div class="grid2">${f("d1", "Data wyjazdu", "date")}${f("t1", "Godzina (opcjonalnie)", "time")}${f("d2", "Data powrotu", "date")}${f("t2", "Godzina (opcjonalnie)", "time")}</div>
       <div class="car-rows">${t.rows.map(rowHTML).join("")}</div>
       <div><button type="button" class="btn btn-sm" data-c="add">${IC.plus}<span>Dodaj trasę</span></button></div>
-      <p class="car-sum" data-c="sum" aria-live="polite"></p>`;
+      <p class="car-sum" data-c="sum" aria-live="polite"></p>
+      <div class="car-ok" data-c="ok-f" hidden><label class="check"><input type="checkbox" data-c="ok"> <span data-c="ok-t"></span></label><p class="hint">Sprawdź w aucie. Jeśli licznik pokazuje co innego, popraw „Licznik końcowy”.</p></div>`;
   }
   const cval = (box, k) => box.querySelector(`[data-c="${k}"]`).value.trim();
   const val = (row, k) => row.querySelector(`[data-r="${k}"]`).value.trim();
@@ -69,18 +70,28 @@
         row.querySelector('[data-r="rm"]').hidden = rows.length < 2;
         row.querySelector('[data-r="d-f"]').hidden = !days;
       });
+      // licznik końcowy podpowiada się sam (początkowy + kilometry tras), dopóki ktoś go nie wpisze; wtedy trzeba potwierdzić, że zgadza się z autem
+      const e2 = root.querySelector('[data-c="k2"]'), kms = rows.map(x => x.querySelector('[data-r="km"]')).filter(x => x.value !== "" && !x.dataset.auto);
+      if ((!e2.value || e2.dataset.auto) && document.activeElement !== e2){
+        e2.value = cval(root, "k1") !== "" && kms.length ? +cval(root, "k1") + kms.reduce((n, x) => n + +x.value, 0) : "";
+        if (e2.value) e2.dataset.auto = "1"; else delete e2.dataset.auto;
+      }
+      const okF = box.querySelector('[data-c="ok-f"]'), ok = box.querySelector('[data-c="ok"]'), guess = e2.dataset.auto ? e2.value : "";
+      if (okF.dataset.v !== guess){ okF.dataset.v = guess; ok.checked = false; }
+      okF.hidden = !guess; if (guess) box.querySelector('[data-c="ok-t"]').textContent = `Tak, licznik w aucie pokazuje ${num(guess)} km`;
       const a = cval(root, "k1"), b = cval(root, "k2"), all = a !== "" && b !== "" && +b >= +a ? b - a : null;
       const gap = root.querySelector('[data-c="gap"]'), prev = kmBefore(S.items.get(itemId), skip, d1, a), off = a !== "" && prev !== null && +prev !== +a;
       gap.textContent = off ? `Uwaga: poprzednia karta kończy się na ${num(prev)} km.` : ""; gap.classList.toggle("t-warn", off);
       // jedna trasa: kilometry same z liczników, dopóki ktoś ich nie wpisze ręcznie
       const k0 = rows[0].querySelector('[data-r="km"]');
-      if (rows.length === 1 && all !== null && (!k0.value || k0.dataset.auto) && document.activeElement !== k0){ k0.value = all; k0.dataset.auto = "1"; }
+      if (rows.length === 1 && all !== null && !guess && (!k0.value || k0.dataset.auto) && document.activeElement !== k0){ k0.value = all; k0.dataset.auto = "1"; }
       const some = rows.some(x => val(x, "km") !== ""), sum = rows.reduce((n, x) => n + (+val(x, "km") || 0), 0), el = box.querySelector('[data-c="sum"]');
-      el.textContent = !some ? "" : all === null ? `Razem trasy: ${num(sum)} km.` : `Razem trasy: ${num(sum)} km, z licznika: ${num(all)} km. ${sum === all ? "Zgadza się." : diffTxtKm(all - sum)}`;
-      el.className = "car-sum" + (some && all !== null ? (sum === all ? " t-ok" : " t-warn") : "");
+      el.textContent = !some ? "" : all === null || guess ? `Razem trasy: ${num(sum)} km.` : `Razem trasy: ${num(sum)} km, z licznika: ${num(all)} km. ${sum === all ? "Zgadza się." : diffTxtKm(all - sum)}`;
+      el.className = "car-sum" + (some && all !== null && !guess ? (sum === all ? " t-ok" : " t-warn") : "");
       box.querySelector('[data-c="add"]').hidden = rows.length >= MAX_ROWS;
     };
-    root.addEventListener("input", e => { if (e.target.dataset.r === "km") delete e.target.dataset.auto; upd(); });
+    root.addEventListener("input", e => { if (e.target.dataset.r === "km" || e.target.dataset.c === "k2") delete e.target.dataset.auto; upd(); });
+    root.querySelector('[data-c="k2"]').addEventListener("blur", upd);
     box.addEventListener("click", e => {
       if (e.target.closest('[data-c="add"]')){
         const l = wrap.lastElementChild, lk = l.querySelector('[data-r="km"]');
@@ -104,9 +115,7 @@
     if (d1 === d2 && t1 && t2 && t2 < t1) return fail(el("t2"), "Powrót nie może być przed wyjazdem.");
     const e1 = root.querySelector('[data-c="k1"]'), e2 = root.querySelector('[data-c="k2"]');
     if (!e1.value.trim()) return fail(e1, "Podaj licznik początkowy.");
-    if (!e2.value.trim()) return fail(e2, "Podaj licznik końcowy.");
-    const k1 = clampInt(e1.value, 0, 9999999), k2 = clampInt(e2.value, 0, 9999999);
-    if (k2 < k1) return fail(e2, "Licznik końcowy jest mniejszy niż początkowy.");
+    const k1 = clampInt(e1.value, 0, 9999999);
     let at = k1; const rows = [];
     for (const row of box.querySelectorAll(".car-row")){
       for (const [k, m] of [["route", "Wpisz trasę: skąd – dokąd."], ["km", "Podaj, ile km miała ta trasa."]]) if (!val(row, k)) return fail(row.querySelector(`[data-r="${k}"]`), m);
@@ -117,6 +126,10 @@
       const x = {d, route:val(row, "route"), km1:at, km2:at + clampInt(val(row, "km"), 0, 99999), drv:val(row, "drv")};
       rows.push(x); at = x.km2;
     }
+    if (!e2.value.trim()) return fail(e2, "Podaj licznik końcowy.");
+    const k2 = clampInt(e2.value, 0, 9999999), ok = box.querySelector('[data-c="ok"]');
+    if (k2 < k1) return fail(e2, "Licznik końcowy jest mniejszy niż początkowy.");
+    if (e2.dataset.auto && !ok.checked) return fail(ok, `Sprawdź licznik w aucie i potwierdź: ${num(k2)} km.`);
     if (at !== k2){ const ks = box.querySelectorAll('[data-r="km"]'); return fail(ks[ks.length - 1], diffTxtKm(k2 - at)); }
     return {driver:drv.value.trim(), purpose:cval(box, "purpose"), d1, t1, d2, t2, rows};
   }
@@ -186,7 +199,7 @@
   // liczniki do wypożyczenia: {kmBack, kmOut}, puste gdy nic nie podano, albo false (popraw)
   function returnKm(sec){
     const box = sec.querySelector("[data-car]"); if (!box) return {};
-    const e1 = box.querySelector('[data-c="k1"]'), e2 = box.querySelector('[data-c="k2"]'), n = e => e.value.trim() ? clampInt(e.value, 0, 9999999) : null, a = n(e1), b = n(e2);
+    const e1 = box.querySelector('[data-c="k1"]'), e2 = box.querySelector('[data-c="k2"]'), n = e => e.value.trim() ? clampInt(e.value, 0, 9999999) : null, a = n(e1), b = e2.dataset.auto && !box.querySelector('[data-c="ok"]').checked ? null : n(e2);
     if (a !== null && b !== null && b < a){ e2.setAttribute("aria-invalid", "true"); e2.focus(); e2.addEventListener("input", () => e2.removeAttribute("aria-invalid"), {once:true}); toast("Licznik końcowy jest mniejszy niż początkowy.", "err"); return false; }
     return {...(b !== null ? {kmBack:b} : {}), ...(a !== null && e1.dataset.user ? {kmOut:a} : {})};
   }
