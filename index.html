@@ -519,7 +519,9 @@ body.has-cart .toast{bottom:calc(140px + env(safe-area-inset-bottom,0px))}
 .car-row{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);min-width:0}
 .car-row-h{display:flex;align-items:center;justify-content:space-between;min-height:34px}
 .car-rows,.car-f{display:grid;gap:10px;min-width:0}.car-f[hidden],#f-car-f[hidden]{display:none}
-.car-leg{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:10px;align-items:end}.car-ok{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}.car-ok[hidden]{display:none}.car-ok .check{display:flex}
+.car-leg{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:10px;align-items:end}.car-todo{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px;margin:0 0 14px;border-radius:var(--r);background:var(--warn-bg);border:1px solid var(--warn)}
+.car-todo.late{background:var(--late-bg);border-color:var(--late)}.car-todo>div{flex:1 1 220px;min-width:0}.car-todo p{margin:4px 0 0;font-size:14px;color:var(--ink-2)}
+.car-ok{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}.car-ok[hidden]{display:none}.car-ok .check{display:flex}
 .car-cnt{display:grid;gap:6px;min-width:0}.car-cnt .hint:empty,.car-sum:empty{display:none}.car-sum{margin:0;font-size:14px;font-weight:600}.car-sum.t-ok{color:var(--ok)}
 .car-cnt label,.car-row label,.car-f>.field>label,form>.field>label:has([data-c]){display:grid;gap:6px;min-width:0}
 .car-fig{margin:0;display:grid;gap:6px}.car-fig .photo{max-height:46vh;object-fit:contain;margin:0}
@@ -681,7 +683,7 @@ button.row{width:100%;text-align:left;font:inherit;color:inherit;background:var(
 <input type="file" id="scan-gal" class="vh" accept="image/*" tabindex="-1" aria-hidden="true">
 
 <script src="./vendor/qrcode.js"></script>
-<script src="./auto.js?v=20261222-licznik"></script>
+<script src="./auto.js?v=20261222-kierowca"></script>
 <script>
 "use strict";
 /* Adres tej strony: trafia do kodów QR, żeby zwykły aparat telefonu otwierał od razu właściwą rzecz. */
@@ -2342,7 +2344,7 @@ function remindSheet(ids){
   const l0 = ls[0], email = (ls.find(l => l.email) || {}).email || "", first = String(l0.to || "").split(/\s+/)[0];
   const lines = ls.map(l => { const i = S.items.get(l.itemId); return `- ${i ? i.name : l.itemName}${lq(l) > 1 ? ` ×${lq(l)}` : ""}${l.due ? ` (zwrot do ${fmtYMD(l.due)})` : ""}`; }).join("\n");
   const late = ls.some(isLate);
-  mailSheet("Przypomnienie o zwrocie", email, late ? "Minął termin zwrotu sprzętu z magazynu hufca" : "Przypomnienie o zwrocie sprzętu z magazynu hufca", `Cześć${first ? ` ${first}` : ""},\n\n${late ? "minął termin zwrotu" : "przypominamy o zwrocie"} sprzętu wypożyczonego z magazynu hufca${l0.unit ? ` dla jednostki ${l0.unit}` : ""}:\n${lines}\n\nDaj znać, kiedy możesz go oddać.\n\nCzuwaj!`);
+  mailSheet("Przypomnienie o zwrocie", email, late ? "Minął termin zwrotu sprzętu z magazynu hufca" : "Przypomnienie o zwrocie sprzętu z magazynu hufca", `Cześć${first ? ` ${first}` : ""},\n\n${late ? "minął termin zwrotu" : "przypominamy o zwrocie"} sprzętu wypożyczonego z magazynu hufca${l0.unit ? ` dla jednostki ${l0.unit}` : ""}:\n${lines}\n\nDaj znać, kiedy możesz go oddać.${INW_CAR.mailLine(ls)}\n\nCzuwaj!`);
 }
 function itemStateHTML(k, name){ return `<fieldset class="field fs"><legend class="flabel">Stan rzeczy</legend><div class="part-row"><span class="part-name">${esc(name)}</span><div class="part-ctl"><div class="tri">${radio(`s${k}`, "ok", "kompletne", true)}${radio(`s${k}`, "partial", "niekompletne")}</div><label class="tag-tog"><input type="checkbox" data-f="idmg"><span>uszkodzone</span></label></div><input class="inp part-desc" data-f="idesc" maxlength="300" placeholder="Opisz, czego brakuje albo co jest uszkodzone" aria-label="Opis stanu: ${esc(name)}" hidden></div></fieldset>`; }
 function viewPlans(){
@@ -3392,7 +3394,7 @@ async function boot(){
 }
 boot();
 </script>
-<script src="./prod.js?v=20261213-rodo"></script>
+<script src="./prod.js?v=20261222-kierowca"></script>
 <script>if ("serviceWorker" in navigator) addEventListener("load", function(){ navigator.serviceWorker.register("./sw.js").catch(function(e){ console.warn("sw", e); }); });</script>
 
 </body></html>

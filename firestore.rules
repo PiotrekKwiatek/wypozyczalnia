@@ -2,7 +2,8 @@ rules_version = '2';
 // Wypożyczalnia Hufca: reguły dostępu do bazy (Firestore).
 // Wklejasz je w konsoli Firebase: Firestore Database → Rules → Publish. Ten plik jest dokładnie tym, co ma być w konsoli.
 // 13.12: bez samonadawania roli admina (pierwszy admin już jest), bez telefonów we wnioskach,
-//        konta i prośby o dostęp tylko z ustalonymi polami, historia tylko do dopisywania, miniatury zdjęć.
+// 22.12: drużynowy może wypełnić kartę drogową w swoim wniosku (carDraft) i dodać do niej zdjęcie licznika.
+// 13.12: konta i prośby o dostęp tylko z ustalonymi polami, historia tylko do dopisywania, miniatury zdjęć.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -35,6 +36,28 @@ service cloud.firestore {
     function logAppendOnly() {
       return request.resource.data.ev.diff(resource.data.get("ev", {})).changedKeys().size() == 0
         && request.resource.data.ev.diff(resource.data.get("ev", {})).removedKeys().size() == 0;
+    }
+    // karta drogowa od kierowcy (22.12): drużynowy zmienia w swoim wniosku tylko carDraft, gdy auto jest wydane
+    // albo już oddane, a biuro nie przyjęło jeszcze karty (carInfo.closed wpisuje biuro)
+    function carDraftShape() {
+      let d = request.resource.data.carDraft;
+      return d is map
+        && d.keys().hasOnly(["driver", "purpose", "d1", "t1", "d2", "t2", "k1", "k2", "photo", "done", "at", "rows"])
+        && shortText(d, "driver", 80) && shortText(d, "purpose", 160) && shortText(d, "photo", 60)
+        && d.done is bool && d.rows is list && d.rows.size() <= 24;
+    }
+    function driverCard() {
+      return isMember()
+        && resource.data.uid == request.auth.uid
+        && resource.data.status in ["wydany", "czesciowo", "zwrocony"]
+        && resource.data.get("carInfo", null) is map
+        && resource.data.carInfo.get("closed", false) == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["carDraft", "updatedAt"])
+        && carDraftShape();
+    }
+    // zdjęcie licznika od kierowcy: może tylko dodać nowe, podpisane sobą
+    function memberBlob() {
+      return isMember() && blobShape() && request.resource.data.by == request.auth.uid && request.resource.data.d.size() <= 900000;
     }
     function blobShape() {
       return request.resource.data.keys().hasOnly(["d", "at", "by"]) && request.resource.data.d is string;
@@ -73,6 +96,7 @@ service cloud.firestore {
     match /blobs/{id} {
       allow read: if isMember();
       allow create, update: if isStaff() && blobShape();
+      allow create: if memberBlob();
       allow delete: if isAdmin();
     }
 
@@ -106,6 +130,7 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.status == "nowy";
       allow update: if (isStaff() && noPhoneAdded())
+        || driverCard()
         || (isMember()
             && resource.data.uid == request.auth.uid
             && resource.data.status == "nowy"
@@ -126,6 +151,7 @@ service cloud.firestore {
     match /test_blobs/{id} {
       allow read: if isMember();
       allow create, update: if isStaff() && blobShape();
+      allow create: if memberBlob();
       allow delete: if isAdmin();
     }
 
@@ -160,6 +186,7 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.status == "nowy");
       allow update: if (isStaff() && noPhoneAdded())
+        || driverCard()
         || (isMember()
             && resource.data.uid == request.auth.uid
             && resource.data.status == "nowy"

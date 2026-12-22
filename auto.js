@@ -36,12 +36,12 @@
       <div class="car-row-h"><b data-r="no"></b><button type="button" class="btn btn-sm btn-ghost btn-danger" data-r="rm">Usuń trasę</button></div>
       <div class="field" data-r="d-f" hidden><label>Data<input data-r="d" type="date" value="${esc(r.d || "")}"></label></div>
       <div class="car-leg"><div class="field"><label>Skąd – dokąd<input data-r="route" maxlength="120" placeholder="np. Jelenia Góra – Piechowice" value="${esc(r.route || "")}"></label></div>
-      <div class="field"><label>Ile km<input data-r="km" type="number" inputmode="numeric" min="0" max="99999" value="${r.km2 != null && r.km2 !== "" && r.km1 !== "" ? kmOf(r) : ""}"></label></div></div>
+      <div class="field"><label>Ile km<input data-r="km" type="number" inputmode="numeric" min="0" max="99999" value="${r.km != null ? esc(r.km) : r.km2 != null && r.km2 !== "" && r.km1 !== "" ? kmOf(r) : ""}"></label></div></div>
       <div class="field"><label>Inny kierowca tej trasy<input data-r="drv" maxlength="80" list="dl-car-people" autocomplete="off" placeholder="puste = kierowca z karty" value="${esc(r.drv || "")}"></label></div></div>`;
   }
   function countersHTML(t){
     const f = (k, lab, v) => `<div class="field"><label>${lab}<input data-c="${k}" type="number" inputmode="numeric" min="0" max="9999999" value="${esc(v ?? "")}"></label></div>`;
-    return `<div class="car-cnt"><div class="grid2">${f("k1", "Licznik początkowy", firstRow(t).km1)}${f("k2", "Licznik końcowy", lastRow(t).km2)}</div><p class="hint" data-c="gap" aria-live="polite"></p></div>`;
+    return `<div class="car-cnt"><div class="grid2">${f("k1", "Licznik początkowy", t.k1 ?? firstRow(t).km1)}${f("k2", "Licznik końcowy", t.k2 ?? lastRow(t).km2)}</div><p class="hint" data-c="gap" aria-live="polite"></p></div>`;
   }
   function fieldsHTML(t){
     const f = (k, lab, type) => `<div class="field"><label>${lab}<input data-c="${k}" type="${type}" value="${esc(t[k] || "")}"></label></div>`;
@@ -101,7 +101,10 @@
         wrap.lastElementChild.querySelector('[data-r="route"]').focus();
       } else if (e.target.closest('[data-r="rm"]')){ e.target.closest(".car-row").remove(); upd(); }
     });
-    if (wrap.children.length === 1) wrap.querySelector('[data-r="km"]').dataset.auto = "1";
+    { // jedna trasa z kilometrami wyliczonymi z liczników: po poprawieniu licznika przeliczą się same
+      const k0 = wrap.querySelector('[data-r="km"]'), a = cval(root, "k1"), b = cval(root, "k2");
+      if (wrap.children.length === 1 && a !== "" && b !== "" && (k0.value === "" || +k0.value === b - a)) k0.dataset.auto = "1";
+    }
     upd();
   }
   // zwraca dane albo null (i pokazuje, czego brakuje)
@@ -163,7 +166,7 @@
   const lendData = r => isCar(S.items.get(r.itemId)) ? {...(r.kmPhoto ? {kmPhotoOut:r.kmPhoto} : {}), ...(r.kmOut ? {kmOut:clampInt(r.kmOut, 0, 9999999)} : {})} : {};
   // wgrywa zdjęcia, zanim powstanie wypożyczenie; przy ponowieniu nie wgrywa drugi raz
   async function lendUpload(rows){ for (const r of rows) if (r.kmFile && !r.kmPhoto && isCar(S.items.get(r.itemId))) r.kmPhoto = await upShot(r.kmFile); }
-  async function returnUpload(x){ if (x.r.kmFile && !x.r.kmPhoto && x.got > 0) x.r.kmPhoto = await upShot(x.r.kmFile); return x.got > 0 ? x.r.kmPhoto || null : null; }
+  async function returnUpload(x){ if (x.r.kmFile && !x.r.kmPhoto && x.got > 0) x.r.kmPhoto = await upShot(x.r.kmFile); return x.got > 0 ? x.r.kmPhoto || (isCar(x.r.i) && (draftOf(reqOf(x.cur)) || {}).photo) || null : null; }
   const figs = list => list.filter(x => x[1]).map(([cap, id]) => `<figure class="car-fig"><figcaption class="flabel">${cap}</figcaption><img class="photo"${blobSrc(id)} data-blob="${esc(id)}" alt="${cap}"></figure>`).join("");
   const loanFigs = l => figs([["Licznik przy wydaniu", l && l.kmPhotoOut], ["Licznik przy zwrocie", l && l.kmPhotoBack]]);
   function shotsSheet(a, b){ openSheet("Zdjęcia licznika", `<div class="f">${figs([["Przy wydaniu", a], ["Przy zwrocie", b]])}</div>`, null, {noFocus:true}); }
@@ -173,9 +176,10 @@
   function returnHTML(i, l, k){
     if (!isCar(i)) return "";
     const old = tripsOf(i).find(t => t.id === tripId(l.id));
-    const t = old || loanPreset(i, l);
+    const dr = old ? null : draftOf(reqOf(l)), t = old || withDraft(loanPreset(i, l), dr);
     return `<fieldset class="field fs car-ret" data-car="${k}"><legend class="flabel">Karta drogowa</legend>
-      ${figs([["Licznik przy wydaniu", l.kmPhotoOut]])}
+      ${draftNote(l, dr)}
+      ${figs([["Licznik przy wydaniu", l.kmPhotoOut], ["Licznik przy oddaniu (od kierowcy)", dr && dr.photo]])}
       ${countersHTML(t)}
       ${S.assets ? shotHTML(`rt-km-${k}`) : ""}
       <label class="check"><input type="checkbox" data-c="later"> uzupełnię później</label>
@@ -213,6 +217,81 @@
     setTimeout(() => openSheet("Zwrot przyjęty", `<div class="f"><p class="lead">Karta drogowa jest zapisana przy samochodzie.</p>${list.map(x => `<button type="button" class="btn btn-big" data-act="car-pdf" data-id="${x.item}" data-trip="${esc(x.id)}">${IC.download}<span>Pobierz kartę drogową (PDF)</span></button>`).join("")}<div class="form-actions"><button type="button" class="btn btn-primary" data-act="close-sheet">Gotowe</button></div></div>`, null, {noFocus:true}), 0);
   }
 
+  /* ---------- karta wypełniana przez drużynowego (22.12) ----------
+     Biuro (synchronizacja wniosków) wpisuje do wniosku carInfo: auto, licznik przy wydaniu i czy karta jest już przyjęta.
+     Drużynowy zapisuje tylko carDraft w swoim wniosku; do historii auta karta trafia dopiero, gdy biuro ją zatwierdzi. */
+  const DRAFT_DAYS = 30; // tyle dni po zwrocie jeszcze przypominamy
+  function reqInfo(loans){
+    const l = loans.filter(x => isCar(S.items.get(x.itemId))).sort((a, b) => (b.open ? 1 : 0) - (a.open ? 1 : 0) || String(b.out || "").localeCompare(String(a.out || "")))[0];
+    if (!l) return null;
+    const i = S.items.get(l.itemId), old = !l.open && l.back && (Date.now() - new Date(l.back).getTime()) > DRAFT_DAYS * 864e5;
+    return {itemId:l.itemId, loan:l.id, name:i.name, km:l.kmOut ?? null, d1:l.out ? ymdOf(new Date(l.out)) : "", returned:!l.open, d2:l.back ? ymdOf(new Date(l.back)) : "", k2:l.kmBack ?? null, closed:!!(tripsOf(i).some(t => t.id === tripId(l.id)) || old)};
+  }
+  const str = (v, n) => typeof v === "string" || typeof v === "number" ? String(v).slice(0, n) : "";
+  function draftOf(r){
+    const d = r && r.carDraft; if (!d || typeof d !== "object") return null;
+    const rows = (Array.isArray(d.rows) ? d.rows : []).slice(0, MAX_ROWS).filter(x => x && typeof x === "object").map(x => ({d:str(x.d, 10), route:str(x.route, 120), km:str(x.km, 6), drv:str(x.drv, 80)}));
+    return {driver:str(d.driver, 80), purpose:str(d.purpose, 160), d1:str(d.d1, 10), t1:str(d.t1, 5), d2:str(d.d2, 10), t2:str(d.t2, 5), k1:str(d.k1, 7), k2:str(d.k2, 7), photo:str(d.photo, 60), done:d.done === true, rows:rows.length ? rows : [{}]};
+  }
+  // biuro dostaje dane kierowcy; licznik końcowy zostaje do potwierdzenia przy aucie (podpowie się z tras)
+  function withDraft(p, d){
+    if (!d) return p;
+    return {...p, driver:d.driver || p.driver, purpose:d.purpose || p.purpose, d1:d.d1 || p.d1, t1:d.t1, d2:d.d2 || p.d2, t2:d.t2, k1:d.k1 || firstRow(p).km1, k2:lastRow(p).km2 || "", rows:d.rows};
+  }
+  function draftReady(l){ const d = draftOf(reqOf(l)); return !!(d && d.done); }
+  function draftNote(l, d){
+    if (d) return `<p class="hint ${d.done ? "" : "t-warn"}">${d.done ? "Kartę wypełnił kierowca. Sprawdź ją i potwierdź licznik w aucie." : "Kierowca zaczął kartę, ale jej nie skończył. Możesz ją dokończyć albo zaznaczyć „uzupełnię później”, wtedy dalej będzie widział przypomnienie."}</p>`;
+    const r = reqOf(l); return r && r.uid && l.open ? `<p class="hint">Kierowca jeszcze nie wypełnił karty. Jeśli zaznaczysz „uzupełnię później”, zrobi to sam w swoich wnioskach.</p>` : "";
+  }
+  // dopisek w mailu z przypomnieniem o zwrocie
+  function mailLine(ls){ return ls.some(l => isCar(S.items.get(l.itemId)) && (reqOf(l) || {}).uid && !draftReady(l)) ? "\n\nPamiętaj też o karcie drogowej: wypełnisz ją w aplikacji, w zakładce „Moje wnioski”." : ""; }
+  function pendingCards(){ return S.loans.filter(l => { const i = S.items.get(l.itemId); return isCar(i) && !l.open && !tripsOf(i).some(t => t.id === tripId(l.id)) && draftReady(l); }); }
+
+  // --- strona drużynowego ---
+  const druzOpen = r => !!(r && r.carInfo && !r.carInfo.closed && ["wydany", "czesciowo", "zwrocony"].includes(r.status));
+  function druzTodo(){ return (S.myreq || []).filter(r => druzOpen(r) && !(draftOf(r) || {}).done); }
+  function druzBanner(){
+    return druzTodo().map(r => { const d = draftOf(r), c = r.carInfo;
+      const n = d ? d.rows.filter(x => x.route || x.km).length : 0;
+      const txt = d ? `Masz zaczętą kartę (${n} ${pl(n, "trasa", "trasy", "tras")}). ${c.returned ? "Auto już oddane, dokończ ją." : "Dopisuj kolejne trasy, a przed oddaniem auta ją zakończ."}` : c.returned ? "Auto już oddane, a karty jeszcze nie ma. Wypełnij ją teraz." : "Wpisuj trasy na bieżąco albo wypełnij kartę przed oddaniem auta.";
+      return `<section class="car-todo${c.returned ? " late" : ""}" role="status"><div><b>Karta drogowa: ${esc(c.name)}</b><p>${esc(txt)}</p></div><button type="button" class="btn btn-primary" data-act="car-draft" data-id="${esc(r.id)}">${d ? "Dokończ kartę" : "Wypełnij kartę"}</button></section>`; }).join("");
+  }
+  // wiersz przy wniosku w „Moich wnioskach”
+  function druzReq(r){
+    if (!r.carInfo) return "";
+    if (r.carInfo.closed) return draftOf(r) ? `<p class="meta">Karta drogowa przyjęta przez biuro.</p>` : "";
+    if (!druzOpen(r)) return "";
+    const d = draftOf(r);
+    return `<p class="meta">${d && d.done ? `<span class="t-ok">Karta drogowa gotowa.</span> Biuro zatwierdzi ją ${r.carInfo.returned ? "i dopisze do auta" : "przy zwrocie auta"}.` : `<span class="t-warn">${d ? "Karta drogowa zaczęta." : "Karta drogowa do wypełnienia."}</span>`}</p><div class="actions"><button type="button" class="btn btn-sm${d && d.done ? "" : " btn-primary"}" data-act="car-draft" data-id="${esc(r.id)}">${d ? (d.done ? "Popraw kartę drogową" : "Dokończ kartę drogową") : "Wypełnij kartę drogową"}</button></div>`;
+  }
+  function draftForm(reqId){
+    const r = (S.myreq || []).find(x => x.id === reqId); if (!druzOpen(r)){ toast("Biuro przyjęło już tę kartę."); return; }
+    const c = r.carInfo, d = draftOf(r), st = {file:null, photo:d ? d.photo : ""};
+    const t = d || {driver:r.resp || r.name || "", purpose:r.purpose || "", d1:c.d1 || todayYMD(), t1:"", d2:c.d2 || todayYMD(), t2:"", rows:[{}]};
+    const k1 = t.k1 || (c.km ?? ""), k2 = t.k2 || (c.k2 ?? "");
+    openSheet("Karta drogowa", `<form class="f" novalidate><p class="sheet-lead">${esc(c.name)}</p>
+      <p class="hint">Możesz zapisać niedokończoną kartę i dopisywać trasy w trakcie wyjazdu. Gdy wszystko jest wpisane, kliknij „Karta gotowa”.</p>
+      ${countersHTML({k1, k2, rows:t.rows})}
+      ${fieldsHTML(t)}
+      ${figs([["Licznik przy oddaniu", st.photo]])}
+      ${S.assets ? shotHTML("cd-shot") : ""}
+      <div class="form-actions"><button type="submit" class="btn" data-save="part">Zapisz, dokończę później</button><button type="submit" class="btn btn-primary" data-save="done">Karta gotowa</button></div></form>`, w => {
+      const f = w.querySelector("form"); mount(f, c.itemId, "");
+      const inp = f.querySelector("[data-car-shot]");
+      if (inp) inp.addEventListener("change", () => { const p = inp.files && inp.files[0]; if (p){ st.file = p; shotShow(inp, p); } });
+      onSubmit(w, async sub => {
+        const done = !sub || sub.dataset.save !== "part"; if (done && !read(f)) return false;
+        if (st.file){ st.photo = await upShot(st.file); st.file = null; }
+        const e2 = f.querySelector('[data-c="k2"]'), guess = e2.dataset.auto && !f.querySelector('[data-c="ok"]').checked;
+        const one = cval(f, "d1") === cval(f, "d2");
+        const doc = {driver:cval(f, "driver"), purpose:cval(f, "purpose"), d1:cval(f, "d1"), t1:cval(f, "t1"), d2:cval(f, "d2"), t2:cval(f, "t2"), k1:cval(f, "k1"), k2:guess ? "" : cval(f, "k2"), photo:st.photo || "", done, at:now(),
+          rows:[...f.querySelectorAll(".car-row")].map(x => ({d:one ? cval(f, "d1") : val(x, "d"), route:val(x, "route"), km:x.querySelector('[data-r="km"]').dataset.auto && !done ? "" : val(x, "km"), drv:val(x, "drv")}))};
+        await retry(() => S.db.doc("requests/" + reqId).update({carDraft:doc, updatedAt:now()}));
+        toast(done ? "Karta gotowa. Biuro ją zatwierdzi." : "Zapisano. Przypomnę o dokończeniu."); scheduleRender(); return true;
+      });
+    }, {noFocus:true});
+  }
+
   /* ---------- karta samochodu ---------- */
   function sectionHTML(i){
     if (!isCar(i)) return "";
@@ -222,16 +301,16 @@
     return `<section class="sec"><div class="sec-head"><h2 class="sec-title">Przejazdy i karty drogowe<span class="n">${ts.length}</span></h2>${S.canWrite ? `<button type="button" class="btn btn-sm" data-act="car-add" data-id="${i.id}">${IC.plus}<span>Dodaj przejazd</span></button>` : ""}</div>
       ${ts.length > 1 ? `<div class="actions"><button type="button" class="btn btn-sm" data-act="car-bulk" data-id="${i.id}">${IC.download}<span>Kilka kart w jednym PDF</span></button></div>` : ""}
       ${ts.length ? `<p class="meta">Ostatni stan licznika: <b>${num(lastRow(ts[0]).km2)} km</b></p>` : ""}
-      ${miss.length || ts.length ? `<div class="list">${miss.map(l => `<div class="row car-line"><div class="row-main"><div class="row-title">${esc([l.to, unitTxt(l)].filter(Boolean).join(", ") || "Wypożyczenie")}</div><div class="row-sub">${esc(fmtDate(l.out))} → ${esc(fmtDate(l.back))} · <span class="t-warn">brak karty drogowej</span></div></div>${S.canWrite ? btn("car-fill", l.id, "Uzupełnij") : ""}</div>`).join("")}
+      ${miss.length || ts.length ? `<div class="list">${miss.map(l => `<div class="row car-line"><div class="row-main"><div class="row-title">${esc([l.to, unitTxt(l)].filter(Boolean).join(", ") || "Wypożyczenie")}</div><div class="row-sub">${esc(fmtDate(l.out))} → ${esc(fmtDate(l.back))} · <span class="t-warn">${draftReady(l) ? "karta od kierowcy czeka na zatwierdzenie" : "brak karty drogowej"}</span></div></div>${S.canWrite ? btn("car-fill", l.id, draftReady(l) ? "Sprawdź i zatwierdź" : "Uzupełnij") : ""}</div>`).join("")}
       ${ts.map(t => `<div class="row car-line"><div class="row-main"><div class="row-title">${esc(t.rows.map(r => r.route).join("; "))}</div><div class="row-sub ml">${esc([rangeTxt(t.d1, t.d2), t.driver, t.unit, `${num(kmSum(t))} km (${num(firstRow(t).km1)} → ${num(lastRow(t).km2)})`].filter(Boolean).join(" · "))}</div></div><div class="car-btns">${S.canWrite ? btn("car-edit", t.id, "Edytuj") : ""}${t.ph1 || t.ph2 ? `<button type="button" class="btn btn-sm" data-act="car-shots" data-a="${esc(t.ph1 || "")}" data-b="${esc(t.ph2 || "")}">Zdjęcia</button>` : ""}${btn("car-pdf", t.id, "Karta PDF")}</div></div>`).join("")}</div>` : `<p class="muted">Nie ma jeszcze żadnego przejazdu. Dopisze się przy zwrocie albo możesz go dodać ręcznie.</p>`}</section>`;
   }
   function form(itemId, id, loan){
     const i = S.items.get(itemId); if (!i) return;
     const old = id ? tripsOf(i).find(t => t.id === id) : null; if (id && !old) return;
-    const t = old || (loan ? loanPreset(i, loan) : {d1:todayYMD(), d2:todayYMD(), rows:[{km1:lastKm(i) ?? ""}]});
+    const t = old || (loan ? withDraft(loanPreset(i, loan), draftOf(reqOf(loan))) : {d1:todayYMD(), d2:todayYMD(), rows:[{km1:lastKm(i) ?? ""}]});
     const key = old ? old.id : loan ? tripId(loan.id) : "r_" + rid();
     const units = unitsList(), all = t.unit && !units.includes(t.unit) ? [...units, t.unit] : units;
-    openSheet(old ? "Edytuj przejazd" : loan ? "Uzupełnij kartę drogową" : "Dodaj przejazd", `<form class="f" novalidate><p class="sheet-lead">${esc(i.name)}</p>${old ? figs([["Licznik przy wydaniu", old.ph1], ["Licznik przy zwrocie", old.ph2]]) : loanFigs(loan)}
+    openSheet(old ? "Edytuj przejazd" : loan ? "Uzupełnij kartę drogową" : "Dodaj przejazd", `<form class="f" novalidate><p class="sheet-lead">${esc(i.name)}</p>${old ? figs([["Licznik przy wydaniu", old.ph1], ["Licznik przy zwrocie", old.ph2]]) : loanFigs(loan)}${loan ? draftNote(loan, draftOf(reqOf(loan))) : ""}
       <div class="field"><label for="car-unit">Jednostka <span class="opt">(opcjonalnie)</span></label><select id="car-unit"><option value="">— brak —</option>${all.map(u => `<option${u === t.unit ? " selected" : ""}>${esc(u)}</option>`).join("")}</select></div>
       ${countersHTML(t)}
       ${fieldsHTML(t)}
@@ -354,9 +433,10 @@
       case "car-del": askDel(id, trip); break;
       case "car-del-do": del(id, trip, b); break;
       case "car-pdf": pdf(id, [trip]); break;
+      case "car-draft": draftForm(id); break;
       case "car-shots": shotsSheet(b.dataset.a, b.dataset.b); break;
       case "car-bulk": bulkSheet(id); break;
     }
   });
-  window.INW_CAR = {lendHTML, lendMount, lendData, lendUpload, returnUpload, loanBtn, returnHTML, returnMount, returnRead, returnKm, returnSave, savedSheet, sectionHTML, itemHTML, itemMount, itemRead, backupRows};
+  window.INW_CAR = {mailLine, reqInfo, pendingCards, druzBanner, druzTodo, druzReq, lendHTML, lendMount, lendData, lendUpload, returnUpload, loanBtn, returnHTML, returnMount, returnRead, returnKm, returnSave, savedSheet, sectionHTML, itemHTML, itemMount, itemRead, backupRows};
 })();

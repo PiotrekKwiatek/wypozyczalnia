@@ -201,6 +201,8 @@
         if (next === "zwrocony") extra.returnedAt = L.reduce(function(m, l){ return String(l.back || "") > m ? String(l.back) : m; }, "") || now();
       } else if (planned) next = "zaplanowany";
       else return;
+      // auto we wniosku: drużynowy może sam wypełnić kartę drogową (22.12)
+      if (S.got.items && window.INW_CAR && L.length){ var ci = window.INW_CAR.reqInfo(L); if (stable(ci) !== stable(r.carInfo || null)){ extra.carInfo = ci; lists = true; } }
       if (next !== st || lists) ups.push([r.id, Object.assign({status:next, updatedAt:now()}, extra)]);
     });
     if (!ups.length) return;
@@ -224,7 +226,7 @@
   buildTabs = function(){
     if (!isDruz()) return _buildTabs();
     var t = $("#tabs"); if (!t) return;
-    t.innerHTML = '<a class="tab" href="#" data-tab="home">' + IC.list + '<span>Sprzęt</span></a><a class="tab" href="#wnioski" data-tab="wnioski">' + IC.cal + '<span>Moje wnioski</span></a>';
+    t.innerHTML = '<a class="tab" href="#" data-tab="home">' + IC.list + '<span>Sprzęt</span></a><a class="tab" href="#wnioski" data-tab="wnioski">' + IC.cal + '<span id="d-badge" class="badge" hidden></span><span>Moje wnioski</span></a>';
     t.style.setProperty("--tabs", 2);
   };
   var _updateCartBar = updateCartBar;
@@ -245,6 +247,8 @@
     var parts = [];
     if (nr) parts.push('<button type="button" class="inw-pill warn" data-act="inw-reqs">' + IC.mail + '<span>Nowe wnioski: <b>' + nr + '</b></span></button>');
     if (isAdmin()) parts.push('<a class="inw-pill" href="#uzytkownicy">' + IC.list + '<span>Użytkownicy' + (pend ? ' · prośby o dostęp: <b>' + pend + '</b>' : "") + '</span></a>');
+    var cards = window.INW_CAR ? window.INW_CAR.pendingCards() : [];
+    if (cards.length) parts.push('<a class="inw-pill warn" href="#' + esc(cards[0].itemId) + '">' + IC.check + '<span>Karty drogowe do zatwierdzenia: <b>' + cards.length + '</b></span></a>');
     return parts.length ? '<div class="inw-strip">' + parts.join("") + '</div>' + h : h;
   };
   var _render = render;
@@ -383,7 +387,9 @@
     if (!S.got.catalog || !S.got.myrequests) html = loadingView();
     else if (cur === "wnioski" && !q) html = viewMyRequests();
     else html = viewCatalog(scope, h && cur === "home" && !scope ? findCat(h) : null);
-    $("#main").innerHTML = html;
+    var todo = S.got.myrequests && window.INW_CAR ? window.INW_CAR.druzTodo().length : 0, bd = $("#d-badge");
+    if (bd){ bd.hidden = !todo; bd.textContent = todo; }
+    $("#main").innerHTML = (todo ? window.INW_CAR.druzBanner() : "") + html;
   }
   function viewCatalog(scope, focusId){
     var all = catList(), fams = famsOf(all);
@@ -616,6 +622,7 @@
         + myReqItems(r)
         + (r.status === "zaplanowany" && !Array.isArray(r.plannedList) && !Array.isArray(r.issuedList) && r.plannedItems && r.plannedItems !== r.what ? '<p class="meta">Przygotują: ' + esc(r.plannedItems) + '</p>' : "")
         + '<p class="meta">' + esc(info.join(" ")) + '</p>'
+        + (window.INW_CAR ? window.INW_CAR.druzReq(r) : "")
         + ((r.status || "nowy") === "nowy" ? '<div class="actions"><button type="button" class="btn btn-sm btn-ghost btn-danger" data-act="d-cancel" data-id="' + r.id + '">Anuluj wniosek</button></div>' : "")
         + '</section>';
     }).join("");
