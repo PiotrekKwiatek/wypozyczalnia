@@ -1,44 +1,50 @@
 // Wypożyczalnia Hufca: samochody i karty drogowe (22.12).
 // Przejazdy leżą w dokumencie samochodu (items/<id>.trips.<idPrzejazdu>), więc nie potrzebują osobnych reguł w Firebase,
 // widzi je tylko biuro i admin, a katalog drużynowych ich nie dostaje. Karta z wypożyczenia ma id „w_<id wypożyczenia>”:
+// Karta = jeden wyjazd: daty (godziny opcjonalnie), a w środku odcinki „skąd – dokąd” ze stanem licznika, jak na papierowym wzorze hufca.
 // po cofnięciu i ponownym zwrocie poprawia się ta sama karta, a nie powstaje druga.
 (function(){
   const isCar = i => !!(i && i.car && i.car.on);
   const tripId = loan => "w_" + loan;
   const firstRow = t => (t.rows || [])[0] || {};
   const lastRow = t => (t.rows || [])[(t.rows || []).length - 1] || {};
-  const startOf = t => `${firstRow(t).d1 || ""} ${firstRow(t).t1 || ""}`;
+  const startOf = t => `${t.d1 || ""} ${t.t1 || ""}`.trim();
   const kmOf = r => Math.max(0, (+r.km2 || 0) - (+r.km1 || 0));
   const kmSum = t => (t.rows || []).reduce((s, r) => s + kmOf(r), 0);
   const num = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
   function tripsOf(i){
     const m = i && i.trips && typeof i.trips === "object" ? i.trips : {};
-    return Object.entries(m).filter(([, t]) => t && Array.isArray(t.rows) && t.rows.length).map(([id, t]) => ({...t, id})).sort((a, b) => startOf(b).localeCompare(startOf(a)));
+    return Object.entries(m).filter(([, t]) => t && Array.isArray(t.rows) && t.rows.length).map(([id, t]) => ({...t, id})).sort((a, b) => String(b.d1).localeCompare(String(a.d1)) || firstRow(b).km1 - firstRow(a).km1);
   }
-  // stan licznika po ostatnim przejeździe przed podaną chwilą (bez niej: po ostatnim w ogóle)
-  function kmBefore(i, skip, when){
-    const p = tripsOf(i).find(t => t.id !== skip && (!when || startOf(t) < when));
+  // stan licznika po przejeździe poprzedzającym podaną datę i licznik (bez nich: po ostatnim w ogóle)
+  function kmBefore(i, skip, date, km){
+    const p = tripsOf(i).find(t => t.id !== skip && (!date || t.d1 < date || (t.d1 === date && (km === "" || km == null || firstRow(t).km1 < +km))));
     return p ? lastRow(p).km2 : null;
   }
-  const loanRowPreset = (i, l) => ({d1:l.out ? ymdOf(new Date(l.out)) : todayYMD(), d2:l.back ? ymdOf(new Date(l.back)) : todayYMD(), km1:kmBefore(i, tripId(l.id)) ?? ""});
+  const loanPreset = (i, l) => ({driver:l.returnedBy || l.to || "", purpose:l.purpose || "", unit:unitTxt(l), d1:l.out ? ymdOf(new Date(l.out)) : todayYMD(), d2:l.back ? ymdOf(new Date(l.back)) : todayYMD(), rows:[{km1:kmBefore(i, tripId(l.id), l.out ? ymdOf(new Date(l.out)) : "") ?? ""}]});
 
   /* ---------- pola przejazdu (zwrot i osobny formularz) ---------- */
+  const MAX_ROWS = 24;
   function rowHTML(r){
-    const f = (k, lab, type, extra) => `<div class="field"><label>${lab}<input data-r="${k}" type="${type}" ${extra || ""} value="${esc(r[k] ?? "")}"></label></div>`;
-    const km = 'inputmode="numeric" min="0" max="9999999"';
+    const km = (k, lab) => `<div class="field"><label>${lab}<input data-r="${k}" type="number" inputmode="numeric" min="0" max="9999999" value="${esc(r[k] ?? "")}"></label></div>`;
     return `<div class="car-row">
       <div class="car-row-h"><b data-r="no"></b><button type="button" class="btn btn-sm btn-ghost btn-danger" data-r="rm">Usuń odcinek</button></div>
-      <div class="field"><label>Trasa<input data-r="route" maxlength="200" placeholder="np. Jelenia Góra – Karpacz – Jelenia Góra" value="${esc(r.route || "")}"></label></div>
-      <div class="grid2">${f("d1", "Data wyjazdu", "date")}${f("t1", "Godzina wyjazdu", "time")}${f("d2", "Data powrotu", "date")}${f("t2", "Godzina powrotu", "time")}${f("km1", "Licznik przy wyjeździe", "number", km)}${f("km2", "Licznik po powrocie", "number", km)}</div>
+      <div class="field"><label>Skąd – dokąd<input data-r="route" maxlength="120" placeholder="np. Jelenia Góra – Piechowice" value="${esc(r.route || "")}"></label></div>
+      <div class="grid2">${km("km1", "Licznik przy wyjeździe")}${km("km2", "Licznik po dojechaniu")}</div>
+      <div class="field"><label>Inny kierowca na tym odcinku<input data-r="drv" maxlength="80" list="dl-car-people" autocomplete="off" placeholder="puste = kierowca z karty" value="${esc(r.drv || "")}"></label></div>
       <p class="hint" data-r="info" aria-live="polite"></p></div>`;
   }
   function fieldsHTML(t){
-    return `<div class="field"><label>Kierowca<input data-c="driver" maxlength="80" list="dl-car-people" autocomplete="off" value="${esc(t.driver || "")}"></label></div>
+    const f = (k, lab, type) => `<div class="field"><label>${lab}<input data-c="${k}" type="${type}" value="${esc(t[k] || "")}"></label></div>`;
+    return `<div class="field"><label>Imię i nazwisko kierowcy<input data-c="driver" maxlength="80" list="dl-car-people" autocomplete="off" value="${esc(t.driver || "")}"></label></div>
       <div class="field"><label>Cel wyjazdu<input data-c="purpose" maxlength="160" placeholder="np. transport sprzętu na biwak" value="${esc(t.purpose || "")}"></label></div>
       <datalist id="dl-car-people">${peopleList().map(p => `<option value="${esc(p)}">`).join("")}</datalist>
+      <div class="grid2">${f("d1", "Data wyjazdu", "date")}${f("t1", "Godzina (opcjonalnie)", "time")}${f("d2", "Data powrotu", "date")}${f("t2", "Godzina (opcjonalnie)", "time")}</div>
       <div class="car-rows">${t.rows.map(rowHTML).join("")}</div>
-      <div><button type="button" class="btn btn-sm" data-c="add">${IC.plus}<span>Dodaj odcinek trasy</span></button></div>`;
+      <div><button type="button" class="btn btn-sm" data-c="add">${IC.plus}<span>Dodaj odcinek trasy</span></button></div>
+      <p class="hint" data-c="sum" aria-live="polite"></p>`;
   }
+  const cval = (box, k) => box.querySelector(`[data-c="${k}"]`).value.trim();
   const val = (row, k) => row.querySelector(`[data-r="${k}"]`).value.trim();
   function mount(box, itemId, skip){
     const wrap = box.querySelector(".car-rows");
@@ -48,17 +54,20 @@
         row.querySelector('[data-r="no"]').textContent = rows.length > 1 ? `Odcinek ${n + 1}` : "Przejazd";
         row.querySelector('[data-r="rm"]').hidden = rows.length < 2;
         const a = val(row, "km1"), b = val(row, "km2"), info = row.querySelector('[data-r="info"]');
-        const prev = n ? val(rows[n - 1], "km2") : kmBefore(S.items.get(itemId), skip, `${val(row, "d1")} ${val(row, "t1") || "99"}`);
+        const prev = n ? val(rows[n - 1], "km2") : kmBefore(S.items.get(itemId), skip, cval(box, "d1"), a);
         const gap = a !== "" && prev !== null && prev !== "" && +prev !== +a;
-        info.textContent = [a !== "" && b !== "" && +b >= +a ? `Przejechano ${num(b - a)} km.` : "", gap ? `Uwaga: poprzedni wpis kończy się na ${num(prev)} km.` : ""].filter(Boolean).join(" ");
+        info.textContent = [a !== "" && b !== "" && +b >= +a ? `Przejechano ${num(b - a)} km.` : "", gap ? `Uwaga: ${n ? "poprzedni odcinek" : "poprzednia karta"} kończy się na ${num(prev)} km.` : ""].filter(Boolean).join(" ");
         info.classList.toggle("t-warn", gap);
       });
+      const a = val(rows[0], "km1"), b = val(rows[rows.length - 1], "km2");
+      box.querySelector('[data-c="sum"]').textContent = rows.length > 1 && a !== "" && b !== "" && +b >= +a ? `Razem na karcie: ${num(b - a)} km.` : "";
+      box.querySelector('[data-c="add"]').hidden = rows.length >= MAX_ROWS;
     };
     box.addEventListener("input", upd);
     box.addEventListener("click", e => {
       if (e.target.closest('[data-c="add"]')){
         const l = wrap.lastElementChild;
-        wrap.insertAdjacentHTML("beforeend", rowHTML({d1:val(l, "d2"), d2:val(l, "d2"), km1:val(l, "km2")})); upd();
+        wrap.insertAdjacentHTML("beforeend", rowHTML({route:(p => p.length > 1 ? p[p.length - 1].trim() + " – " : "")(val(l, "route").split(/\s[–-]\s/)), km1:val(l, "km2")})); upd();
         wrap.lastElementChild.querySelector('[data-r="route"]').focus();
       } else if (e.target.closest('[data-r="rm"]')){ e.target.closest(".car-row").remove(); upd(); }
     });
@@ -68,17 +77,21 @@
   function read(box){
     const fail = (el, msg) => { el.setAttribute("aria-invalid", "true"); el.focus(); el.addEventListener("input", () => el.removeAttribute("aria-invalid"), {once:true}); toast(msg, "err"); return null; };
     const drv = box.querySelector('[data-c="driver"]'); if (!drv.value.trim()) return fail(drv, "Podaj kierowcę.");
+    const el = k => box.querySelector(`[data-c="${k}"]`), d1 = cval(box, "d1"), d2 = cval(box, "d2"), t1 = cval(box, "t1"), t2 = cval(box, "t2");
+    if (!d1) return fail(el("d1"), "Podaj datę wyjazdu.");
+    if (!d2) return fail(el("d2"), "Podaj datę powrotu.");
+    if (d2 < d1) return fail(el("d2"), "Powrót nie może być przed wyjazdem.");
+    if (d1 === d2 && t1 && t2 && t2 < t1) return fail(el("t2"), "Powrót nie może być przed wyjazdem.");
     const rows = [];
     for (const row of box.querySelectorAll(".car-row")){
-      for (const [k, m] of [["route", "Wpisz trasę."], ["d1", "Podaj datę wyjazdu."], ["t1", "Podaj godzinę wyjazdu."], ["d2", "Podaj datę powrotu."], ["t2", "Podaj godzinę powrotu."], ["km1", "Podaj stan licznika przy wyjeździe."], ["km2", "Podaj stan licznika po powrocie."]]) if (!val(row, k)) return fail(row.querySelector(`[data-r="${k}"]`), m);
-      const r = {route:val(row, "route"), d1:val(row, "d1"), t1:val(row, "t1"), d2:val(row, "d2"), t2:val(row, "t2"), km1:clampInt(val(row, "km1"), 0, 9999999), km2:clampInt(val(row, "km2"), 0, 9999999)};
-      if (`${r.d2} ${r.t2}` < `${r.d1} ${r.t1}`) return fail(row.querySelector('[data-r="t2"]'), "Powrót nie może być przed wyjazdem.");
-      if (r.km2 < r.km1) return fail(row.querySelector('[data-r="km2"]'), "Licznik po powrocie jest mniejszy niż przy wyjeździe.");
+      for (const [k, m] of [["route", "Wpisz trasę: skąd – dokąd."], ["km1", "Podaj stan licznika przy wyjeździe."], ["km2", "Podaj stan licznika po dojechaniu."]]) if (!val(row, k)) return fail(row.querySelector(`[data-r="${k}"]`), m);
+      const x = {route:val(row, "route"), km1:clampInt(val(row, "km1"), 0, 9999999), km2:clampInt(val(row, "km2"), 0, 9999999), drv:val(row, "drv")};
+      if (x.km2 < x.km1) return fail(row.querySelector('[data-r="km2"]'), "Licznik po dojechaniu jest mniejszy niż przy wyjeździe.");
       const p = rows[rows.length - 1];
-      if (p && `${r.d1} ${r.t1}` < `${p.d2} ${p.t2}`) return fail(row.querySelector('[data-r="t1"]'), "Ten odcinek zaczyna się przed końcem poprzedniego.");
-      rows.push(r);
+      if (p && x.km1 !== p.km2) return fail(row.querySelector('[data-r="km1"]'), `Ten odcinek powinien zaczynać się od ${num(p.km2)} km, tak jak skończył się poprzedni.`);
+      rows.push(x);
     }
-    return {driver:drv.value.trim(), purpose:box.querySelector('[data-c="purpose"]').value.trim(), rows};
+    return {driver:drv.value.trim(), purpose:cval(box, "purpose"), d1, t1, d2, t2, rows};
   }
   async function save(itemId, id, data, isNew){
     const i = S.items.get(itemId), t = {...data, at:now(), by:S.me.id};
@@ -93,7 +106,7 @@
     const old = tripsOf(i).find(t => t.id === tripId(l.id));
     return `<fieldset class="field fs car-ret" data-car="${k}"><legend class="flabel">Karta drogowa</legend>
       <label class="check"><input type="checkbox" data-c="later"> uzupełnię później</label>
-      <div class="car-f">${fieldsHTML(old || {driver:l.to || "", purpose:l.purpose || "", rows:[loanRowPreset(i, l)]})}</div></fieldset>`;
+      <div class="car-f">${fieldsHTML(old || loanPreset(i, l))}</div></fieldset>`;
   }
   function returnMount(w, rs){
     rs.forEach((r, k) => {
@@ -126,12 +139,12 @@
     return `<section class="sec"><div class="sec-head"><h2 class="sec-title">Przejazdy i karty drogowe<span class="n">${ts.length}</span></h2>${S.canWrite ? `<button type="button" class="btn btn-sm" data-act="car-add" data-id="${i.id}">${IC.plus}<span>Dodaj przejazd</span></button>` : ""}</div>
       ${ts.length ? `<p class="meta">Ostatni stan licznika: <b>${num(lastRow(ts[0]).km2)} km</b></p>` : ""}
       ${miss.length || ts.length ? `<div class="list">${miss.map(l => `<div class="row car-line"><div class="row-main"><div class="row-title">${esc([l.to, unitTxt(l)].filter(Boolean).join(", ") || "Wypożyczenie")}</div><div class="row-sub">${esc(fmtDate(l.out))} → ${esc(fmtDate(l.back))} · <span class="t-warn">brak karty drogowej</span></div></div>${S.canWrite ? btn("car-fill", l.id, "Uzupełnij") : ""}</div>`).join("")}
-      ${ts.map(t => `<div class="row car-line"><div class="row-main"><div class="row-title">${esc(t.rows.map(r => r.route).join("; "))}</div><div class="row-sub ml">${esc([rangeTxt(firstRow(t).d1, lastRow(t).d2), t.driver, t.unit, `${num(kmSum(t))} km (${num(firstRow(t).km1)} → ${num(lastRow(t).km2)})`].filter(Boolean).join(" · "))}</div></div><div class="car-btns">${S.canWrite ? btn("car-edit", t.id, "Edytuj") : ""}${btn("car-pdf", t.id, "Karta PDF")}</div></div>`).join("")}</div>` : `<p class="muted">Nie ma jeszcze żadnego przejazdu. Dopisze się przy zwrocie albo możesz go dodać ręcznie.</p>`}</section>`;
+      ${ts.map(t => `<div class="row car-line"><div class="row-main"><div class="row-title">${esc(t.rows.map(r => r.route).join("; "))}</div><div class="row-sub ml">${esc([rangeTxt(t.d1, t.d2), t.driver, t.unit, `${num(kmSum(t))} km (${num(firstRow(t).km1)} → ${num(lastRow(t).km2)})`].filter(Boolean).join(" · "))}</div></div><div class="car-btns">${S.canWrite ? btn("car-edit", t.id, "Edytuj") : ""}${btn("car-pdf", t.id, "Karta PDF")}</div></div>`).join("")}</div>` : `<p class="muted">Nie ma jeszcze żadnego przejazdu. Dopisze się przy zwrocie albo możesz go dodać ręcznie.</p>`}</section>`;
   }
   function form(itemId, id, loan){
     const i = S.items.get(itemId); if (!i) return;
     const old = id ? tripsOf(i).find(t => t.id === id) : null; if (id && !old) return;
-    const t = old || (loan ? {driver:loan.returnedBy || loan.to || "", purpose:loan.purpose || "", unit:unitTxt(loan), rows:[loanRowPreset(i, loan)]} : {rows:[{d1:todayYMD(), d2:todayYMD(), km1:kmBefore(i) ?? ""}]});
+    const t = old || (loan ? loanPreset(i, loan) : {d1:todayYMD(), d2:todayYMD(), rows:[{km1:kmBefore(i) ?? ""}]});
     const key = old ? old.id : loan ? tripId(loan.id) : "r_" + rid();
     const units = unitsList(), all = t.unit && !units.includes(t.unit) ? [...units, t.unit] : units;
     openSheet(old ? "Edytuj przejazd" : loan ? "Uzupełnij kartę drogową" : "Dodaj przejazd", `<form class="f" novalidate><p class="sheet-lead">${esc(i.name)}</p>
@@ -160,14 +173,52 @@
     } catch (e){ b.disabled = false; handleErr(e); }
   }
 
-  /* ---------- wydruk (układ roboczy, do dopasowania do wzoru hufca) ---------- */
-  function pdf(itemId, id){
-    const i = S.items.get(itemId), t = tripsOf(i).find(x => x.id === id); if (!t) return;
-    tablePdf({title:"Karta drogowa", sub:"Karkonoski Hufiec ZHP", filename:`karta-drogowa-${firstRow(t).d1}.pdf`,
-      meta:[["Samochód", i.car.model || i.name], ["Nr rejestracyjny", i.car.reg || ""], ["Kierowca", t.driver], ["Jednostka", t.unit || ""], ["Cel wyjazdu", t.purpose || ""], ["Razem", `${num(kmSum(t))} km`]],
-      cols:[{h:"Trasa", w:44, bold:true}, {h:"Wyjazd", w:21}, {h:"Powrót", w:21}, {h:"Licznik start", w:19}, {h:"Licznik koniec", w:20}, {h:"Km", w:11}],
-      rows:t.rows.map(r => ({cells:[r.route, `${r.d1} ${r.t1}`, `${r.d2} ${r.t2}`, num(r.km1), num(r.km2), num(kmOf(r))]})),
-      sign:["Podpis kierowcy", "Podpis osoby zatwierdzającej"]});
+  /* ---------- wydruk: układ papierowej karty drogowej hufca ---------- */
+  const dmy = v => String(v || "").split("-").reverse().join(".");
+  const surname = n => String(n || "").trim().split(/\s+/).pop() || "";
+  async function pdf(itemId, id){
+    const i = S.items.get(itemId), t = i && tripsOf(i).find(x => x.id === id); if (!t) return;
+    if (!S.downloads){ toast("Pobieranie plików nie działa w tym widoku.", "err"); return; }
+    toast("Przygotowuję kartę…");
+    try {
+      await Promise.all([loadScript(JSPDF_URL), fontsReady()]);
+      const W = 210, H = 297, k = 8, X = 18, TW = 174, cv = document.createElement("canvas"); cv.width = W * k; cv.height = H * k;
+      const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = c.strokeStyle = "#111"; c.lineWidth = 0.25 * k; c.textBaseline = "middle";
+      const font = (sz, b) => { c.font = `${b ? 600 : 400} ${sz * k}px "IBM Plex Sans", Arial, sans-serif`; };
+      const line = (x1, y1, x2, y2) => { c.beginPath(); c.moveTo(x1 * k, y1 * k); c.lineTo(x2 * k, y2 * k); c.stroke(); };
+      // tekst mieści się w komórce: najpierw zawijanie, potem mniejsza czcionka
+      const cell = (txt, x, y, w, h, o = {}) => {
+        if (!o.open) c.strokeRect(x * k, y * k, w * k, h * k);
+        if (txt === "" || txt == null) return;
+        let sz = o.sz || 3.8, ls;
+        for (;; sz -= 0.2){ font(sz, o.b); ls = String(txt).split("\n").flatMap(l => wrapText(c, l, (w - 3) * k, 9)); if (sz <= 2 || (ls.length * sz * 1.25 <= h - 0.6 && ls.every(l => c.measureText(l).width <= (w - 3) * k))) break; }
+        c.textAlign = o.left ? "left" : "center";
+        ls.forEach((l, n) => c.fillText(l, (o.left ? x + 1.5 : x + w / 2) * k, (y + h / 2 + (n - (ls.length - 1) / 2) * sz * 1.25) * k));
+      };
+      const when = (d, h) => dmy(d) + (h ? `, godz. ${h}` : "");
+      let y = 16; const L = 68, D = 56, R = TW - L - D;
+      cell("", X, y, L + D - 10, 22); cell("KARTA DROGOWA", X, y + 2, L + D - 10, 9, {open:1, sz:5.4}); cell(`z dnia: ${dmy(t.d2)}`, X, y + 12, L + D - 10, 7, {open:1, sz:4});
+      cell("", X + L + D - 10, y, R + 10, 22); cell("Jednostka organizacyjna", X + L + D - 10, y + 1.5, R + 10, 6, {open:1, sz:3}); cell("ZHP Chorągiew Dolnośląska\nHufiec Karkonoski", X + L + D - 10, y + 8, R + 10, 12, {open:1, sz:3.6});
+      y += 22;
+      for (const [a, b] of [["NR REJESTRACYJNY", i.car.reg], ["MARKA I MODEL", i.car.model || i.name], ["IMIĘ I NAZWISKO KIEROWCY", t.driver], ["CEL WYJAZDU", t.purpose]]){ cell(a, X, y, L, 9.5, {b:1, sz:3.4}); cell(b, X + L, y, D + R, 9.5); y += 9.5; }
+      cell("", X, y, L, 9); cell("DATA", X + L, y, D, 9, {b:1, sz:3.4}); cell("STAN LICZNIKA", X + L + D, y, R, 9, {b:1, sz:3.4}); y += 9;
+      for (const [a, b, d] of [["WYJAZD", when(t.d1, t.t1), firstRow(t).km1], ["POWRÓT", when(t.d2, t.t2), lastRow(t).km2]]){ cell(a, X, y, L, 9.5, {b:1, sz:3.4}); cell(b, X + L, y, D, 9.5); cell(d, X + L + D, y, R, 9.5); y += 9.5; }
+      cell("RAZEM PRZEBIEG W KM", X, y, L + D, 9.5, {b:1, sz:3.4}); cell(kmSum(t), X + L + D, y, R, 9.5, {b:1}); y += 9.5;
+      cell("", X, y, TW, 13); cell("PODPIS KIEROWCY", X, y, L, 13, {open:1, b:1, sz:3.4}); y += 13 + 7;
+      const cols = [["Lp.", 9], ["Nazwisko kierowcy", 28], ["SKĄD – DOKĄD", 57], ["Stan licznika przy wyjeździe", 22], ["Stan licznika przy powrocie", 22], ["Przebieg km", 16], ["Podpis kierowcy", 20]];
+      let x = X; for (const [h, w] of cols){ cell(h, x, y, w, 12, {sz:3.1}); x += w; } y += 12;
+      const n = Math.max(12, t.rows.length), rh = Math.min(9, (H - 14 - y) / n);
+      for (let j = 0; j < n; j++){
+        const q = t.rows[j]; x = X;
+        const v = [`${j + 1}.`, ...(q ? [surname(q.drv || t.driver), q.route, q.km1, q.km2, kmOf(q), ""] : ["", "", "", "", "", ""])];
+        cols.forEach(([, w], m) => { cell(v[m], x, y + j * rh, w, rh, {sz:3.4, left:m === 2}); x += w; });
+      }
+      // niewykorzystane wiersze przekreślone, tak jak robi się to na papierze
+      if (t.rows.length < n){ c.lineWidth = 0.4 * k; const a = y + t.rows.length * rh, b = y + n * rh; line(X + 10, b - 1, X + TW - 1, a + 1); }
+      const doc = new window.jspdf.jsPDF({unit:"mm", format:"a4", orientation:"portrait", compress:true});
+      doc.addImage(cv.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, W, H, undefined, "FAST");
+      await S.downloads.save({filename:`karta-drogowa-${t.d2}-${norm(surname(t.driver)).replace(/[^a-z0-9]+/g, "-")}.pdf`, data:doc.output("blob")});
+    } catch (e){ if (!e || e.code !== "declined"){ console.error(e); toast("Nie udało się przygotować karty.", "err"); } }
   }
 
   /* ---------- edycja przedmiotu ---------- */
@@ -183,7 +234,7 @@
   }
   function backupRows(){
     const out = [];
-    for (const i of [...S.items.values(), ...S.archived.values()]) for (const t of tripsOf(i).reverse()) for (const r of t.rows) out.push([i.name, (i.car && i.car.reg) || "", r.d1, r.t1, r.d2, r.t2, r.route, t.purpose || "", t.driver, t.unit || "", r.km1, r.km2, kmOf(r), t.loan ? "wypożyczenie" : "wpis ręczny"]);
+    for (const i of [...S.items.values(), ...S.archived.values()]) for (const t of tripsOf(i).reverse()) for (const r of t.rows) out.push([i.name, (i.car && i.car.reg) || "", t.d1, t.t1 || "", t.d2, t.t2 || "", r.route, t.purpose || "", r.drv || t.driver, t.unit || "", r.km1, r.km2, kmOf(r), t.loan ? "wypożyczenie" : "wpis ręczny"]);
     return out;
   }
 
