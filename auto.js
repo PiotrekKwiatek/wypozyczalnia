@@ -213,7 +213,7 @@
       for (const [a, b, d] of [["WYJAZD", when(t.d1, t.t1), firstRow(t).km1], ["POWRÓT", when(t.d2, t.t2), lastRow(t).km2]]){ cell(a, X, y, L, 9.5, {b:1, sz:3.4}); cell(b, X + L, y, D, 9.5); cell(d, X + L + D, y, R, 9.5); y += 9.5; }
       cell("RAZEM PRZEBIEG W KM", X, y, L + D, 9.5, {b:1, sz:3.4}); cell(kmSum(t), X + L + D, y, R, 9.5, {b:1}); y += 9.5;
       cell("", X, y, TW, 13); cell("PODPIS KIEROWCY", X, y, L, 13, {open:1, b:1, sz:3.4}); y += 13 + 7;
-      const days = t.d1 !== t.d2, cols = [["Lp.", 9], ...(days ? [["Data", 20]] : []), ["Nazwisko kierowcy", days ? 25 : 28], ["SKĄD – DOKĄD", days ? 44 : 57], ["Stan licznika przy wyjeździe", days ? 21 : 22], ["Stan licznika przy powrocie", days ? 21 : 22], ["Przebieg km", days ? 15 : 16], ["Podpis kierowcy", days ? 19 : 20]];
+      const days = t.d1 !== t.d2, cols = [["Lp.", 9], ...(days ? [["Data", 20]] : []), ["Nazwisko kierowcy", days ? 25 : 28], ["SKĄD – DOKĄD", days ? 42 : 57], ["Stan licznika przy wyjeździe", days ? 21 : 22], ["Stan licznika przy powrocie", days ? 21 : 22], ["Przebieg km", days ? 17 : 16], ["Podpis kierowcy", days ? 19 : 20]];
       let x = X; for (const [h, w] of cols){ cell(h, x, y, w, 12, {sz:3.1}); x += w; } y += 12;
       const n = Math.max(12, t.rows.length), rh = Math.min(9, (H - 14 - y) / n);
       for (let j = 0; j < n; j++){
