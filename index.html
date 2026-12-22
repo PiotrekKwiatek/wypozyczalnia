@@ -426,6 +426,9 @@ form.f,.f{display:grid;gap:16px}
 .field>label,.flabel{font:600 13px/1.25 var(--f-body);color:var(--ink-2)}
 .opt{font-weight:400;color:var(--ink-3)}
 .inp,.field input:not([type=checkbox]):not([type=file]):not([type=radio]),.field select,.field textarea{width:100%;min-height:46px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--ink);font:400 16px/1.3 var(--f-body);padding:10px 12px;min-width:0}
+/* iPhone: natywne pola daty i godziny wychodziły poza prawą krawędź okna */
+.field input[type=date],.field input[type=time]{-webkit-appearance:none;appearance:none;box-sizing:border-box;max-width:100%;min-width:0}
+.field input::-webkit-date-and-time-value{text-align:left;margin:0;min-height:1.3em}
 .field textarea{min-height:76px;resize:vertical}
 [aria-invalid="true"]{border-color:var(--late)!important}
 fieldset.fs{border:0;margin:0;padding:0;min-width:0}
@@ -676,7 +679,7 @@ button.row{width:100%;text-align:left;font:inherit;color:inherit;background:var(
 <input type="file" id="scan-gal" class="vh" accept="image/*" tabindex="-1" aria-hidden="true">
 
 <script src="./vendor/qrcode.js"></script>
-<script src="./auto.js?v=20261222-foto"></script>
+<script src="./auto.js?v=20261222-przebieg"></script>
 <script>
 "use strict";
 /* Adres tej strony: trafia do kodów QR, żeby zwykły aparat telefonu otwierał od razu właściwą rzecz. */
@@ -2138,7 +2141,7 @@ function openLend(list, opt = {}){
         const i = S.items.get(r.itemId), n = qtyOf(i) > 1 ? r.qty : 1, parts = normParts(i.parts);
         const partsOut = parts.filter((p, j) => !r.off.has(j)), partsMissing = parts.filter((p, j) => r.off.has(j));
         const lid = rid();
-        await retry(() => S.db.doc("loans/" + lid).set({itemId:i.id, itemName:i.name, qty:n, unit, personal, to, toUser:null, email, purpose, useFrom, useTo, due, note, out:t, outBy:S.me.id, partsOut, partsMissing, ...(r.kmPhoto ? {kmPhotoOut:r.kmPhoto} : {}), open:true, back:null, backBy:null, backNote:"", batch, reqBy:rb || null, fromRoomId:i.roomId || null, fromBoxId:i.boxId || null, planId:opt.plan ? opt.plan.id : null, reqId:(opt.plan && opt.plan.requestId) || (R ? R.id : null)}));
+        await retry(() => S.db.doc("loans/" + lid).set({itemId:i.id, itemName:i.name, qty:n, unit, personal, to, toUser:null, email, purpose, useFrom, useTo, due, note, out:t, outBy:S.me.id, partsOut, partsMissing, ...INW_CAR.lendData(r), open:true, back:null, backBy:null, backNote:"", batch, reqBy:rb || null, fromRoomId:i.roomId || null, fromBoxId:i.boxId || null, planId:opt.plan ? opt.plan.id : null, reqId:(opt.plan && opt.plan.requestId) || (R ? R.id : null)}));
         if (r.label !== (i.label === true)) await retry(() => S.db.doc("items/" + i.id).update({label:r.label, updatedAt:t, updatedBy:S.me.id}));
         logEv("out", `Wydano: ${i.name}${n > 1 ? ` ×${n}` : ""}`, {at:t, item:i.id, loan:lid, unit:uTxt, d:[whoU, purpose ? `cel: ${purpose}` : "", datesTxt({useTo, due}), partsMissing.length ? `wydano bez: ${partsTxt(partsMissing)}` : "", opt.plan ? "z zaplanowanego wydania" : "", note ? `uwagi: ${note}` : ""].filter(Boolean).join(" · ")});
       }
@@ -2649,6 +2652,7 @@ function loanShow(id){
     <dl class="facts">
       ${row("Jednostka", esc(unitTxt(L)))}${reqBy(L) ? row("Wnioskujący", esc(reqBy(L))) : ""}${row("Osoba odpowiedzialna", who(L))}${row("E-mail", esc(L.email || ""))}${row("Cel", esc(L.purpose || ""))}
       ${row("Wydano", `${esc(fmtDT(L.out))}${L.outBy ? ` · ${uidSpan(L.outBy, "ktoś")}` : ""}`)}
+      ${row("Przebieg przy wydaniu", L.kmOut != null ? `${esc(L.kmOut)} km` : "")}
       ${row("Skąd", esc(placeTxt(L.fromRoomId, L.fromBoxId)))}
       ${row("Używane do", esc(L.useTo ? fmtYMD(L.useTo) : ""))}${row("Zwrot do", esc(L.due ? fmtYMD(L.due) : "bez terminu"))}
       ${row("Wydano bez", esc(partsTxt(L.partsMissing)))}${row("Uwagi", esc(L.note || ""))}

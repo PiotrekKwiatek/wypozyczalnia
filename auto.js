@@ -21,7 +21,7 @@
     const p = tripsOf(i).find(t => t.id !== skip && (!date || t.d1 < date || (t.d1 === date && (km === "" || km == null || firstRow(t).km1 < +km))));
     return p ? lastRow(p).km2 : null;
   }
-  const loanPreset = (i, l) => ({driver:l.returnedBy || l.to || "", purpose:l.purpose || "", unit:unitTxt(l), d1:l.out ? ymdOf(new Date(l.out)) : todayYMD(), d2:l.back ? ymdOf(new Date(l.back)) : todayYMD(), rows:[{km1:kmBefore(i, tripId(l.id), l.out ? ymdOf(new Date(l.out)) : "") ?? ""}]});
+  const loanPreset = (i, l) => ({driver:l.returnedBy || l.to || "", purpose:l.purpose || "", unit:unitTxt(l), d1:l.out ? ymdOf(new Date(l.out)) : todayYMD(), d2:l.back ? ymdOf(new Date(l.back)) : todayYMD(), rows:[{km1:l.kmOut ?? kmBefore(i, tripId(l.id), l.out ? ymdOf(new Date(l.out)) : "") ?? ""}]});
 
   /* ---------- pola przejazdu (zwrot i osobny formularz) ---------- */
   const MAX_ROWS = 24;
@@ -115,14 +115,20 @@
     img.src = url; img.hidden = false; box.querySelector("label span").textContent = "Zmień zdjęcie licznika"; return url;
   }
   const upShot = async f => (await S.assets.upload(await compressImage(f), {type:"image/jpeg"})).id;
-  function lendHTML(i, r, k, planMode){ return isCar(i) && S.assets && !planMode ? shotHTML(`ld-km-${k}`, r.kmUrl) : ""; }
+  function lendHTML(i, r, k, planMode){ 
+    if (!isCar(i) || planMode) return "";
+    const last = kmBefore(i);
+    return `<div class="field"><label for="ld-kmn-${k}">Przebieg przy wydaniu (km) <span class="opt">(opcjonalnie)</span></label><input id="ld-kmn-${k}" type="number" inputmode="numeric" min="0" max="9999999" data-car-km value="${esc(r.kmOut ?? "")}">${last !== null ? `<p class="hint">Ostatni zapisany stan licznika: ${num(last)} km.</p>` : ""}</div>${S.assets ? shotHTML(`ld-km-${k}`, r.kmUrl) : ""}`;
+  }
   function lendMount(form, st){
+    form.addEventListener("input", e => { if (!e.target.matches("[data-car-km]")) return; const r = st.rows[+e.target.closest(".lrow").dataset.k]; if (r) r.kmOut = e.target.value.trim(); });
     form.addEventListener("change", e => {
       const t = e.target; if (!t.matches("[data-car-shot]")) return;
       const r = st.rows[+t.closest(".lrow").dataset.k], f = t.files && t.files[0]; if (!r || !f) return;
       r.kmFile = f; r.kmPhoto = null; r.kmUrl = shotShow(t, f);
     });
   }
+  const lendData = r => isCar(S.items.get(r.itemId)) ? {...(r.kmPhoto ? {kmPhotoOut:r.kmPhoto} : {}), ...(r.kmOut ? {kmOut:clampInt(r.kmOut, 0, 9999999)} : {})} : {};
   // wgrywa zdjęcia, zanim powstanie wypożyczenie; przy ponowieniu nie wgrywa drugi raz
   async function lendUpload(rows){ for (const r of rows) if (r.kmFile && !r.kmPhoto && isCar(S.items.get(r.itemId))) r.kmPhoto = await upShot(r.kmFile); }
   async function returnUpload(x){ if (x.r.kmFile && !x.r.kmPhoto && x.got > 0) x.r.kmPhoto = await upShot(x.r.kmFile); return x.got > 0 ? x.r.kmPhoto || null : null; }
@@ -309,5 +315,5 @@
       case "car-bulk": bulkSheet(id); break;
     }
   });
-  window.INW_CAR = {lendHTML, lendMount, lendUpload, returnUpload, loanBtn, returnHTML, returnMount, returnRead, returnSave, savedSheet, sectionHTML, itemHTML, itemMount, itemRead, backupRows};
+  window.INW_CAR = {lendHTML, lendMount, lendData, lendUpload, returnUpload, loanBtn, returnHTML, returnMount, returnRead, returnSave, savedSheet, sectionHTML, itemHTML, itemMount, itemRead, backupRows};
 })();
